@@ -693,7 +693,7 @@
           <li>集計期間（開始月〜終了月）を変えると、全部の集計がその期間になる</li>
           <li>月別合計をタップすると、その月の月タブへ移動</li>
           <li>カテゴリ別合計をタップすると月別一覧が出て、月をタップするとそのカテゴリの明細が見れる</li>
-          <li>カテゴリ名の下の「最多」は、その期間で一番お金を使った店名・内容と合計</li>
+          <li>カテゴリ名の下の「最多」は、その期間で一番お金を使った店名・内容と合計。カテゴリをタップすると店名・内容ランキング上位20件も見れる</li>
           <li>🥧円グラフはカテゴリの比率。円や凡例をタップすると月別→明細に進める</li>
           <li>📈カテゴリ別推移はカテゴリを選ぶと月ごとの棒＋折れ線グラフ。棒タップでその月の明細</li>
         </ul>
@@ -809,7 +809,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v40';
+const APP_VERSION = 'v41';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1040,13 +1040,28 @@ function showCatYearDetail(catName){
     cm=new Date(cm.getFullYear(),cm.getMonth()+1,1);
   }
   _catDetailBackFn=null; $('catDetailBackBtn').style.display='none';
-  $('catDetailTitle').textContent=`${catName} の月別（タップで明細）`;
+  $('catDetailTitle').textContent=`${catName} の内訳`;
   $('catDetailTotal').textContent=total>0?`合計: ${fmt(total)} 円`:'';
-  $('catDetailList').innerHTML=months.map(m=>{
+  // 店名・内容ランキング（上位20件、集計期間内）
+  const ss=formatYMD(new Date(sy,sm-1,1)),ee=formatYMD(periodEnd),data=loadDayData(),byStore={};
+  Object.keys(data).filter(d=>d>=ss&&d<=ee).forEach(date=>{
+    getDayEntry(date).purchases.filter(p=>(p.category||'')===catName).forEach(p=>{
+      const store=(p.store||'（店名なし）').trim()||'（店名なし）';
+      if(!byStore[store]) byStore[store]={store,total:0,count:0};
+      byStore[store].total+=Number(p.amount||0); byStore[store].count++;
+    });
+  });
+  const ranking=Object.values(byStore).sort((a,b)=>b.total-a.total).slice(0,20);
+  const rankHtml=ranking.length?`<li style="list-style:none;font-weight:700;color:#34495e;padding:6px 0">🏆 店名・内容ランキング（上位${ranking.length}件・タップで明細）</li>`+ranking.map((r,i)=>{
+    const medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':`${i+1}位`;
+    return `<li class="breakdown-item" data-cat-store-detail="${encodeURIComponent(catName)}|${encodeURIComponent(r.store)}"><span class="breakdown-label">${medal} ${r.store}<span style="display:block;font-size:.82em;color:#666;margin-top:2px">${r.count}件</span></span><span class="breakdown-amount">${fmt(r.total)}円</span></li>`;
+  }).join(''):'';
+  const monthHtml=`<li style="list-style:none;font-weight:700;color:#34495e;padding:12px 0 6px">📅 月別（タップで明細）</li>`+months.map(m=>{
     const dimmed=m.amount===0?' style="opacity:.35"':'';
     const [yy,mm]=m.ym.split('-').map(Number);
     return `<li class="breakdown-item" data-cat-year-month="${catName}|${yy}|${mm}"${dimmed}><span class="breakdown-label">${m.label}</span><span class="breakdown-amount">${fmt(m.amount)}円</span></li>`;
   }).join('');
+  $('catDetailList').innerHTML=rankHtml+monthHtml;
   $('catDetailModal').style.display='flex';
 }
 function renderCurrentTab(){
@@ -2090,6 +2105,17 @@ document.addEventListener('click',e=>{
     Object.keys(data).filter(d=>d>=ss&&d<=ee).sort().forEach(date=>{getDayEntry(date).purchases.filter(p=>p.category==='娯楽費'&&(p.subCat||'')===subName).forEach(p=>purchases.push({date,store:p.store||'',amount:p.amount}));});
     _catDetailBackFn=()=>showEntSubMonths(subName,y); $('catDetailBackBtn').style.display='block';
     showCatDetailModal(`🎮 ${subName} ${y}年${m}月`,purchases,true); return;
+  }
+  const csdEl=t.closest('[data-cat-store-detail]');
+  if(csdEl){
+    const [catEnc,storeEnc]=csdEl.dataset.catStoreDetail.split('|');
+    const catName=decodeURIComponent(catEnc),storeName=decodeURIComponent(storeEnc);
+    const startYM=$('yearStart').value,endYM=$('yearEnd').value;
+    const [sy2,sm2]=startYM.split('-').map(Number),[ey2,em2]=endYM.split('-').map(Number);
+    const ss=formatYMD(new Date(sy2,sm2-1,1)),ee=formatYMD(new Date(ey2,em2,0)),data=loadDayData(),purchases=[];
+    Object.keys(data).filter(d=>d>=ss&&d<=ee).sort().forEach(date=>{getDayEntry(date).purchases.filter(p=>(p.category||'')===catName&&((p.store||'（店名なし）').trim()||'（店名なし）')===storeName).forEach(p=>purchases.push({date,store:p.store||'',amount:p.amount}));});
+    _catDetailBackFn=()=>showCatYearDetail(catName); $('catDetailBackBtn').style.display='block';
+    showCatDetailModal(`${catName} / ${storeName}`,purchases,true); return;
   }
   const cymEl=t.closest('[data-cat-year-month]');
   if(cymEl){
