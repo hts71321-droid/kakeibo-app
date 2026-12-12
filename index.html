@@ -195,6 +195,7 @@
     <span id="syncStatus">🔄 接続中...</span>
     <span id="appVersion" style="font-size:.75em;color:#aaa;margin-left:6px"></span>
     <span style="display:flex;gap:10px;align-items:center">
+      <button id="openHelpBtn" style="background:none;border:none;color:#3498db;font-size:1em;cursor:pointer;padding:0">❓ ヘルプ</button>
       <button id="openSearchBtn" style="background:none;border:none;color:#3498db;font-size:1em;cursor:pointer;padding:0">🔍 検索</button>
       <button id="changeFamilyCodeBtn">コード変更</button>
     </span>
@@ -660,6 +661,61 @@
     </div>
   </div>
 
+  <!-- ========== ヘルプモーダル ========== -->
+  <div class="modal-overlay" id="helpModal" style="display:none">
+    <div class="modal-content" style="display:flex;flex-direction:column;max-height:85vh;padding-bottom:0">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <h2 style="margin:0;font-size:1.05em">❓ ヘルプ（できること）</h2>
+        <button id="helpCloseTop" style="background:none;border:none;font-size:1.4em;cursor:pointer;padding:4px;touch-action:manipulation">✕</button>
+      </div>
+      <div style="overflow-y:auto;flex:1;font-size:.92em;line-height:1.65;color:#444">
+        <h3 style="margin:10px 0 4px">📅 日タブ</h3>
+        <ul style="margin:0;padding-left:20px">
+          <li>支出の追加・編集・削除。金額の🧮は電卓</li>
+          <li>カテゴリ「その他」を選ぶと自由なカテゴリ名を付けられる</li>
+          <li>カテゴリ別合計をタップすると、その日の明細が見れる</li>
+          <li>📷 OCRで手書き家計簿を読み取って登録できる</li>
+        </ul>
+        <h3 style="margin:14px 0 4px">📆 週タブ</h3>
+        <ul style="margin:0;padding-left:20px">
+          <li>日別合計をタップするとその日の日タブへ移動</li>
+          <li>カテゴリ別合計をタップすると、その週の明細が見れる</li>
+        </ul>
+        <h3 style="margin:14px 0 4px">🗓 月タブ</h3>
+        <ul style="margin:0;padding-left:20px">
+          <li>収支サマリーの行をタップすると内訳が見れる</li>
+          <li>週別合計をタップするとその週へ、カテゴリ別をタップするとその月の明細が見れる</li>
+          <li>直近12ヶ月の推移グラフは、棒をタップするとその月へ移動</li>
+          <li>固定費・預貯金・特別出費は定期タブで登録したものが自動で集計される</li>
+        </ul>
+        <h3 style="margin:14px 0 4px">📊 年タブ</h3>
+        <ul style="margin:0;padding-left:20px">
+          <li>集計期間（開始月〜終了月）を変えると、全部の集計がその期間になる</li>
+          <li>月別合計をタップすると、その月の月タブへ移動</li>
+          <li>カテゴリ別合計をタップすると月別一覧が出て、月をタップするとそのカテゴリの明細が見れる</li>
+          <li>カテゴリ名の下の「最多」は、その期間で一番お金を使った店名・内容と合計</li>
+          <li>🥧円グラフはカテゴリの比率。円や凡例をタップすると月別→明細に進める</li>
+          <li>📈カテゴリ別推移はカテゴリを選ぶと月ごとの棒＋折れ線グラフ。棒タップでその月の明細</li>
+        </ul>
+        <h3 style="margin:14px 0 4px">📌 定期タブ</h3>
+        <ul style="margin:0;padding-left:20px">
+          <li>収入・固定費は年ごとに12ヶ月分を入力する</li>
+          <li>🎉特別出費は旅行・家具家電・車関係・住まいなど、大きな支出を日付で記録する</li>
+          <li>日々の明細と特別出費の両方に入れると二重計上になるので、どちらか一方に</li>
+          <li>娯楽費の内訳（サブカテゴリ）と年間予算もここで設定</li>
+        </ul>
+        <h3 style="margin:14px 0 4px">🔍 検索</h3>
+        <ul style="margin:0;padding-left:20px">
+          <li>店名・内容で明細を検索できる（例: 岬なこ、Liella で年間金額の確認に）</li>
+          <li>明細をタップするとその日の日タブへ移動</li>
+        </ul>
+      </div>
+      <div class="modal-footer">
+        <button id="helpCloseBtn" class="btn btn-gray" style="margin-top:0">閉じる</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ========== 検索モーダル ========== -->
   <div class="modal-overlay" id="searchModal" style="display:none">
     <div class="modal-content" style="display:flex;flex-direction:column;max-height:85vh;padding-bottom:0">
@@ -753,7 +809,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v39';
+const APP_VERSION = 'v40';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -879,7 +935,7 @@ function renderBreakdown(listEl,items){
     else if(item.catDetail!==undefined) ja=`data-cat-detail="${item.catDetail}"`;
     else if(item.catYearDetail!==undefined) ja=`data-cat-year-detail="${item.catYearDetail}"`;
     const dimmed=item.amount===0?' style="color:#ccc"':'';
-    const memoHtml=item.memo?`<span style="display:block;font-size:.75em;color:#aaa;font-style:italic;margin-top:1px">${item.memo}</span>`:'';
+    const memoHtml=item.memo?`<span style="display:block;font-size:.82em;color:#666;margin-top:2px">${item.memo}</span>`:'';
     return `<li class="breakdown-item" ${ja}><span class="breakdown-label"${dimmed}>${item.label}${memoHtml}</span><span class="breakdown-amount"${dimmed}>${fmt(item.amount)}円</span></li>`;
   }).join('');
 }
@@ -2673,6 +2729,10 @@ function runSearch(){
   }).join('');
   $('searchResultTotal').textContent=`${results.length}件 / 合計 ${fmt(total)} 円`;
 }
+$('openHelpBtn').addEventListener('click',()=>{$('helpModal').style.display='flex';});
+$('helpCloseBtn').addEventListener('click',()=>{$('helpModal').style.display='none';});
+$('helpCloseTop').addEventListener('click',()=>{$('helpModal').style.display='none';});
+$('helpModal').addEventListener('click',e=>{if(e.target.id==='helpModal')$('helpModal').style.display='none';});
 $('openSearchBtn').addEventListener('click',()=>{ $('searchModal').style.display='flex'; setTimeout(()=>$('searchAmount').focus(),100); });
 $('searchRunBtn').addEventListener('click',runSearch);
 $('searchAmount').addEventListener('keydown',e=>{ if(e.key==='Enter')runSearch(); });
