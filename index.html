@@ -495,7 +495,7 @@
       <div id="yearComparison"></div>
     </div>
     <div class="card">
-      <h2>🗓️ 月別合計（変動支出）</h2>
+      <h2>🗓️ 月別合計（変動支出）<span class="hint">（タップでその月の月タブへ）</span></h2>
       <ul id="yearMonthList" class="breakdown-list"></ul>
       <div class="total" id="yearVarTotal">変動支出合計: 0 円</div>
     </div>
@@ -507,7 +507,12 @@
       <h2>📊 年別推移（過去5年・変動支出）<span class="hint">（棒タップでその年へ）</span></h2>
       <div id="yearTrend"></div>
     </div>
-    <div class="card"><h2>📊 カテゴリ別合計（変動支出）</h2><ul id="yearCategoryList" class="breakdown-list"></ul></div>
+    <div class="card"><h2>📊 カテゴリ別合計（変動支出）<span class="hint">（タップで月別→明細）</span></h2><ul id="yearCategoryList" class="breakdown-list"></ul></div>
+    <div class="card">
+      <h2>📈 カテゴリ別推移（変動支出）<span class="hint">（棒タップでその月の明細）</span></h2>
+      <select id="yearTrendCat" style="width:100%;padding:8px;margin-bottom:8px;border:1px solid #ddd;border-radius:8px"></select>
+      <div id="yearCategoryTrend"></div>
+    </div>
     <div class="card" id="entertainmentYearCard" style="display:none">
       <h2>🎮 娯楽費 内訳（年間）</h2>
       <div id="entertainmentYearList"></div>
@@ -744,7 +749,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v37';
+const APP_VERSION = 'v38';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -974,11 +979,13 @@ function showCatYearDetail(catName){
     months.push({ym,label:`${cm.getFullYear()}年${cm.getMonth()+1}月`,amount:amt});
     cm=new Date(cm.getFullYear(),cm.getMonth()+1,1);
   }
-  $('catDetailTitle').textContent=`${catName} の月別`;
+  _catDetailBackFn=null; $('catDetailBackBtn').style.display='none';
+  $('catDetailTitle').textContent=`${catName} の月別（タップで明細）`;
   $('catDetailTotal').textContent=total>0?`合計: ${fmt(total)} 円`:'';
   $('catDetailList').innerHTML=months.map(m=>{
     const dimmed=m.amount===0?' style="opacity:.35"':'';
-    return `<li class="breakdown-item" data-jump-month="${m.ym}"${dimmed}><span class="breakdown-label">${m.label}</span><span class="breakdown-amount">${fmt(m.amount)}円</span></li>`;
+    const [yy,mm]=m.ym.split('-').map(Number);
+    return `<li class="breakdown-item" data-cat-year-month="${catName}|${yy}|${mm}"${dimmed}><span class="breakdown-label">${m.label}</span><span class="breakdown-amount">${fmt(m.amount)}円</span></li>`;
   }).join('');
   $('catDetailModal').style.display='flex';
 }
@@ -1489,13 +1496,28 @@ $('monthViewList').addEventListener('click',()=>{ _monthView='list';$('monthView
 $('monthViewCal').addEventListener('click',()=>{ _monthView='cal';$('monthViewCal').classList.add('active');$('monthViewList').classList.remove('active');renderMonth(); });
 
 // ==================== 年タブ ====================
-let yearAnchor=new Date(),yearViewYear=null;
+let yearAnchor=new Date(),yearViewYear=null,_yearTrendCat='';
 function setYearPeriodDefaults(){
   const year=yearAnchor.getFullYear(),now=new Date();
   $('yearStart').value=`${year}-01`;
   if(year<now.getFullYear()) $('yearEnd').value=`${year}-12`;
   else if(year===now.getFullYear()) $('yearEnd').value=`${year}-${pad(now.getMonth()+1)}`;
   else $('yearEnd').value=`${year}-01`;
+}
+function renderYearCategoryTrend(sy,sm,ey,em,cats){
+  const sel=$('yearTrendCat'); if(!sel) return;
+  const catNames=[...STD_CATS,...Object.keys(cats).filter(c=>c&&!STD_CATS.includes(c))];
+  if(!catNames.includes(_yearTrendCat)) _yearTrendCat=catNames.slice().sort((a,b)=>(cats[b]||0)-(cats[a]||0))[0]||STD_CATS[0];
+  sel.innerHTML=catNames.map(c=>`<option value="${c}"${c===_yearTrendCat?' selected':''}>${c}（${fmt(cats[c]||0)}円）</option>`).join('');
+  const points=[]; let cm=new Date(sy,sm-1,1); const periodEnd=new Date(ey,em,0);
+  while(cm<=periodEnd){
+    const y=cm.getFullYear(),m=cm.getMonth()+1;
+    const v=aggregateByCategory(new Date(y,m-1,1),new Date(y,m,0))[_yearTrendCat]||0;
+    points.push({label:`${m}月`,value:v,jump:['cat-year-month',`${_yearTrendCat}|${y}|${m}`]});
+    cm=new Date(cm.getFullYear(),cm.getMonth()+1,1);
+  }
+  const b=getBudget(),avg=(b.categories&&b.categories[_yearTrendCat])||0;
+  $('yearCategoryTrend').innerHTML=buildTrendChart(points,{avg});
 }
 function renderYear(){
   const year=yearAnchor.getFullYear();
@@ -1521,6 +1543,7 @@ function renderYear(){
   $('yearVarTotal').textContent=`変動支出合計: ${fmt(yearVar)} 円`;
   const cats=aggregateByCategory(periodStart,periodEnd);
   renderBreakdown($('yearCategoryList'),Object.keys(cats).sort((a,b)=>cats[b]-cats[a]).map(c=>({label:c,amount:cats[c],catYearDetail:c})));
+  renderYearCategoryTrend(sy,sm,ey,em,cats);
   const yb=yearInc-yearVar-yearFix-yearSp;
   $('yearSummary').innerHTML=`
     <div class="hint">📆 ${startYM} 〜 ${endYM}</div>
@@ -1705,6 +1728,7 @@ $('yearPrev').addEventListener('click',()=>{yearAnchor=new Date(yearAnchor.getFu
 $('yearNext').addEventListener('click',()=>{yearAnchor=new Date(yearAnchor.getFullYear()+1,0,1);yearViewYear=null;renderYear();});
 $('yearStart').addEventListener('change',renderYear);$('yearEnd').addEventListener('change',renderYear);
 $('yearPresetYTD').addEventListener('click',()=>{ const year=yearAnchor.getFullYear(),now=new Date();$('yearStart').value=`${year}-01`;$('yearEnd').value=year===now.getFullYear()?`${year}-${pad(now.getMonth()+1)}`:`${year}-12`;renderYear(); });
+$('yearTrendCat').addEventListener('change',e=>{_yearTrendCat=e.target.value;renderYear();});
 $('yearPresetAll').addEventListener('click',()=>{ const year=yearAnchor.getFullYear();$('yearStart').value=`${year}-01`;$('yearEnd').value=`${year}-12`;renderYear(); });
 $('saveYearMemoBtn').addEventListener('click',()=>{ const meta=loadMeta();meta.yearMemo[yearAnchor.getFullYear()]=$('yearMemo').value;saveMeta(meta);alert('年メモを保存しました ✅'); });
 
@@ -1966,6 +1990,15 @@ document.addEventListener('click',e=>{
     Object.keys(data).filter(d=>d>=ss&&d<=ee).sort().forEach(date=>{getDayEntry(date).purchases.filter(p=>p.category==='娯楽費'&&(p.subCat||'')===subName).forEach(p=>purchases.push({date,store:p.store||'',amount:p.amount}));});
     _catDetailBackFn=()=>showEntSubMonths(subName,y); $('catDetailBackBtn').style.display='block';
     showCatDetailModal(`🎮 ${subName} ${y}年${m}月`,purchases,true); return;
+  }
+  const cymEl=t.closest('[data-cat-year-month]');
+  if(cymEl){
+    const [catName,yearStr,mStr]=cymEl.dataset.catYearMonth.split('|');
+    const y=Number(yearStr),m=Number(mStr);
+    const ss=formatYMD(new Date(y,m-1,1)),ee=formatYMD(new Date(y,m,0)),data=loadDayData(),purchases=[];
+    Object.keys(data).filter(d=>d>=ss&&d<=ee).sort().forEach(date=>{getDayEntry(date).purchases.filter(p=>(p.category||'')===catName).forEach(p=>purchases.push({date,store:p.store||'',amount:p.amount}));});
+    _catDetailBackFn=()=>showCatYearDetail(catName); $('catDetailBackBtn').style.display='block';
+    showCatDetailModal(`${catName} ${y}年${m}月`,purchases,true); return;
   }
   const ycdEl=t.closest('[data-year-cat-detail]');
   if(ycdEl){ const [catName,yearStr]=ycdEl.dataset.yearCatDetail.split('|'); showYearCatMonths(catName,Number(yearStr)); return; }
