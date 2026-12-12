@@ -509,6 +509,10 @@
     </div>
     <div class="card"><h2>📊 カテゴリ別合計（変動支出）<span class="hint">（タップで月別→明細）</span></h2><ul id="yearCategoryList" class="breakdown-list"></ul></div>
     <div class="card">
+      <h2>🥧 カテゴリ別比率（変動支出）<span class="hint">（タップで月別→明細）</span></h2>
+      <div id="yearCategoryPie"></div>
+    </div>
+    <div class="card">
       <h2>📈 カテゴリ別推移（変動支出）<span class="hint">（棒タップでその月の明細）</span></h2>
       <select id="yearTrendCat" style="width:100%;padding:8px;margin-bottom:8px;border:1px solid #ddd;border-radius:8px"></select>
       <div id="yearCategoryTrend"></div>
@@ -749,7 +753,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v38';
+const APP_VERSION = 'v39';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1504,6 +1508,41 @@ function setYearPeriodDefaults(){
   else if(year===now.getFullYear()) $('yearEnd').value=`${year}-${pad(now.getMonth()+1)}`;
   else $('yearEnd').value=`${year}-01`;
 }
+function topStoreByCategory(periodStart,periodEnd){
+  const ss=formatYMD(periodStart),ee=formatYMD(periodEnd),data=loadDayData(),byCat={};
+  Object.keys(data).filter(d=>d>=ss&&d<=ee).forEach(date=>{
+    getDayEntry(date).purchases.forEach(p=>{
+      const cat=p.category||'',store=(p.store||'（店名なし）').trim()||'（店名なし）';
+      if(!byCat[cat]) byCat[cat]={};
+      if(!byCat[cat][store]) byCat[cat][store]={store,total:0,count:0};
+      byCat[cat][store].total+=Number(p.amount||0); byCat[cat][store].count++;
+    });
+  });
+  const top={};
+  Object.keys(byCat).forEach(cat=>{ top[cat]=Object.values(byCat[cat]).sort((a,b)=>b.total-a.total)[0]||null; });
+  return top;
+}
+function renderYearCategoryPie(cats){
+  const el=$('yearCategoryPie'); if(!el) return;
+  const items=Object.keys(cats).filter(c=>cats[c]>0).sort((a,b)=>cats[b]-cats[a]).map(c=>({cat:c,amount:cats[c]}));
+  const total=items.reduce((s,i)=>s+i.amount,0);
+  if(!total){ el.innerHTML='<p style="color:#aaa;text-align:center;padding:12px">データなし</p>'; return; }
+  const colors=['#3498db','#e74c3c','#27ae60','#f39c12','#9b59b6','#1abc9c','#e67e22','#34495e','#fd79a8','#00b894','#6c5ce7','#d63031','#0984e3','#b2bec3'];
+  const cx=110,cy=110,r=92,ir=52; let angle=-Math.PI/2,paths='';
+  items.forEach((it,i)=>{
+    const frac=it.amount/total, a2=angle+frac*Math.PI*2, large=frac>0.5?1:0;
+    const x1=cx+r*Math.cos(angle),y1=cy+r*Math.sin(angle),x2=cx+r*Math.cos(a2),y2=cy+r*Math.sin(a2);
+    const x3=cx+ir*Math.cos(a2),y3=cy+ir*Math.sin(a2),x4=cx+ir*Math.cos(angle),y4=cy+ir*Math.sin(angle);
+    if(items.length===1){ paths+=`<circle cx="${cx}" cy="${cy}" r="${(r+ir)/2}" fill="none" stroke="${colors[0]}" stroke-width="${r-ir}" data-cat-year-detail="${it.cat}" style="cursor:pointer"/>`; }
+    else paths+=`<path d="M${x1.toFixed(1)},${y1.toFixed(1)} A${r},${r} 0 ${large} 1 ${x2.toFixed(1)},${y2.toFixed(1)} L${x3.toFixed(1)},${y3.toFixed(1)} A${ir},${ir} 0 ${large} 0 ${x4.toFixed(1)},${y4.toFixed(1)} Z" fill="${colors[i%colors.length]}" data-cat-year-detail="${it.cat}" style="cursor:pointer"><title>${it.cat} ${fmt(it.amount)}円</title></path>`;
+    angle=a2;
+  });
+  const legend=items.map((it,i)=>{
+    const pct=(it.amount/total*100).toFixed(1);
+    return `<li class="breakdown-item" data-cat-year-detail="${it.cat}"><span class="breakdown-label"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${colors[i%colors.length]};margin-right:6px"></span>${it.cat}</span><span class="breakdown-amount">${pct}%・${fmt(it.amount)}円</span></li>`;
+  }).join('');
+  el.innerHTML=`<svg viewBox="0 0 220 220" width="220" height="220" style="display:block;margin:0 auto">${paths}<text x="${cx}" y="${cy-4}" text-anchor="middle" font-size="12" fill="#888">変動支出合計</text><text x="${cx}" y="${cy+16}" text-anchor="middle" font-size="16" font-weight="700" fill="#2c3e50">${fmt(total)}円</text></svg><ul class="breakdown-list">${legend}</ul>`;
+}
 function renderYearCategoryTrend(sy,sm,ey,em,cats){
   const sel=$('yearTrendCat'); if(!sel) return;
   const catNames=[...STD_CATS,...Object.keys(cats).filter(c=>c&&!STD_CATS.includes(c))];
@@ -1542,7 +1581,12 @@ function renderYear(){
   renderBreakdown($('yearMonthList'),monthItems);
   $('yearVarTotal').textContent=`変動支出合計: ${fmt(yearVar)} 円`;
   const cats=aggregateByCategory(periodStart,periodEnd);
-  renderBreakdown($('yearCategoryList'),Object.keys(cats).sort((a,b)=>cats[b]-cats[a]).map(c=>({label:c,amount:cats[c],catYearDetail:c})));
+  const topStores=topStoreByCategory(periodStart,periodEnd);
+  renderBreakdown($('yearCategoryList'),Object.keys(cats).sort((a,b)=>cats[b]-cats[a]).map(c=>{
+    const t=topStores[c];
+    return {label:c,amount:cats[c],catYearDetail:c,memo:t?`最多: ${t.store} ¥${fmt(t.total)}（${t.count}件）`:''};
+  }));
+  renderYearCategoryPie(cats);
   renderYearCategoryTrend(sy,sm,ey,em,cats);
   const yb=yearInc-yearVar-yearFix-yearSp;
   $('yearSummary').innerHTML=`
