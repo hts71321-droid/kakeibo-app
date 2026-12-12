@@ -268,6 +268,11 @@
       <ul id="dayCategoryList" class="breakdown-list"></ul>
     </div>
     <div class="card">
+      <h2>🎉 この日の特別出費</h2>
+      <ul id="daySpecialList" class="breakdown-list"></ul>
+      <div class="total" id="daySpecialTotal"></div>
+    </div>
+    <div class="card">
       <h2>📝 備考メモ</h2>
       <textarea id="memoInput" placeholder="この日のメモ..."></textarea>
       <button id="saveMemoBtn" class="btn btn-green">メモを保存</button>
@@ -362,6 +367,11 @@
       <div class="total" id="weekTotal">週合計: 0 円</div>
     </div>
     <div class="card"><h2>📊 カテゴリ別合計</h2><ul id="weekCategoryList" class="breakdown-list"></ul><div class="total" id="weekCatTotal"></div></div>
+    <div class="card">
+      <h2>🎉 この週の特別出費</h2>
+      <ul id="weekSpecialList" class="breakdown-list"></ul>
+      <div class="total" id="weekSpecialTotal"></div>
+    </div>
     <div class="card">
       <details id="weekDetailBox">
         <summary style="cursor:pointer;font-weight:700;color:#34495e;font-size:1.05em">📋 詳細（カテゴリ別の明細・1週間分）<span class="hint" style="font-weight:400">（タップで開閉）</span></summary>
@@ -509,6 +519,11 @@
       <div id="yearTrend"></div>
     </div>
     <div class="card"><h2>📊 カテゴリ別合計（変動支出）<span class="hint">（タップで月別→明細）</span></h2><ul id="yearCategoryList" class="breakdown-list"></ul></div>
+    <div class="card">
+      <h2>📋 年間レポート<span class="hint">（集計期間のまとめ・前年同期比）</span></h2>
+      <button id="yearReportBtn" class="btn btn-purple btn-small">📋 この期間のレポートを表示</button>
+      <div id="yearReport" style="margin-top:10px"></div>
+    </div>
     <div class="card">
       <h2>🥧 カテゴリ別比率（変動支出）<span class="hint">（タップで月別→明細）</span></h2>
       <div id="yearCategoryPie"></div>
@@ -674,6 +689,7 @@
           <li>支出の追加・編集・削除。金額の🧮は電卓</li>
           <li>カテゴリ「その他」を選ぶと自由なカテゴリ名を付けられる</li>
           <li>カテゴリ別合計をタップすると、その日の明細が見れる</li>
+          <li>🎉その日の特別出費も日タブ・週タブに表示される（登録は定期タブ）</li>
           <li>📷 OCRで手書き家計簿を読み取って登録できる</li>
         </ul>
         <h3 style="margin:14px 0 4px">📆 週タブ</h3>
@@ -696,6 +712,7 @@
           <li>カテゴリ名の下の「最多」は、その期間で一番お金を使った店名・内容と合計。カテゴリをタップすると店名・内容ランキング上位20件も見れる</li>
           <li>🥧円グラフはカテゴリの比率。円や凡例をタップすると月別→明細に進める</li>
           <li>📈カテゴリ別推移はカテゴリを選ぶと月ごとの棒＋折れ線グラフ。棒タップでその月の明細</li>
+          <li>📋年間レポートは集計期間の合計・前年同期比・カテゴリ上位を表示</li>
         </ul>
         <h3 style="margin:14px 0 4px">📌 定期タブ</h3>
         <ul style="margin:0;padding-left:20px">
@@ -809,7 +826,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v41';
+const APP_VERSION = 'v42';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1097,6 +1114,22 @@ $$('.sub-tab').forEach(btn=>{
 });
 
 // ==================== 日タブ ====================
+function getSpecialInRange(startStr,endStr){
+  const meta=loadMeta(),cm=Object.fromEntries((meta.specialExpenses.categories||[]).map(c=>[c.id,c]));
+  return (meta.specialExpenses.transactions||[])
+    .filter(t=>t.date&&t.date>=startStr&&t.date<=endStr)
+    .map(t=>({date:t.date,category:cm[t.categoryId]?.name||'その他',label:t.label||'',memo:t.memo||'',amt:Number(t.amount||0)}))
+    .sort((a,b)=>a.date.localeCompare(b.date));
+}
+function renderSpecialList(listEl,totalEl,items,showDate){
+  if(!listEl) return;
+  if(!items.length){ listEl.innerHTML='<li class="empty">特別出費はありません</li>'; if(totalEl) totalEl.textContent=''; return; }
+  listEl.innerHTML=items.map(it=>{
+    const d=showDate?`${Number(it.date.slice(5,7))}/${Number(it.date.slice(8,10))} `:'';
+    return `<li class="breakdown-item" data-jump="${it.date}"><span class="breakdown-label">${d}📂 ${it.category} / ${it.label}${it.memo?`<span style="display:block;font-size:.82em;color:#666;margin-top:2px">${it.memo}</span>`:''}</span><span class="breakdown-amount">${fmt(it.amt)}円</span></li>`;
+  }).join('');
+  if(totalEl) totalEl.textContent=`特別出費合計: ${fmt(items.reduce((s,i)=>s+i.amt,0))} 円`;
+}
 function renderDay(){
   const date=$('dateInput').value, entry=getDayEntry(date), list=$('entryList');
   list.innerHTML='';
@@ -1122,6 +1155,7 @@ function renderDay(){
   $('dayTotal').textContent=`日合計: ${fmt(total)} 円`;
   const cats={}; entry.purchases.forEach(p=>{ const c=p.category||''; cats[c]=(cats[c]||0)+Number(p.amount||0); });
   renderBreakdown($('dayCategoryList'),sortedCatItems(cats));
+  renderSpecialList($('daySpecialList'),$('daySpecialTotal'),getSpecialInRange(date,date),false);
   $('memoInput').value=entry.memo||'';
 }
 $('dateInput').addEventListener('change',()=>{ resetDayForm(); renderDay(); });
@@ -1260,6 +1294,7 @@ function renderWeek(){
     renderBreakdown($('weekCategoryList'),sortedCatItems(cats));
   }
   $('weekCatTotal').textContent=catTotal>0?`カテゴリ合計: ${fmt(catTotal)} 円`:'';
+  renderSpecialList($('weekSpecialList'),$('weekSpecialTotal'),getSpecialInRange(formatYMD(start),formatYMD(end)),true);
   renderWeekDetail(start,end);
   $('weekMemo').value=loadMeta().weekMemo[formatYMD(start)]||'';
 }
@@ -1613,6 +1648,36 @@ function renderYearCategoryPie(cats){
     return `<li class="breakdown-item" data-cat-year-detail="${it.cat}"><span class="breakdown-label"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${colors[i%colors.length]};margin-right:6px"></span>${it.cat}</span><span class="breakdown-amount">${pct}%・${fmt(it.amount)}円</span></li>`;
   }).join('');
   el.innerHTML=`<svg viewBox="0 0 220 220" width="220" height="220" style="display:block;margin:0 auto">${paths}<text x="${cx}" y="${cy-4}" text-anchor="middle" font-size="12" fill="#888">変動支出合計</text><text x="${cx}" y="${cy+16}" text-anchor="middle" font-size="16" font-weight="700" fill="#2c3e50">${fmt(total)}円</text></svg><ul class="breakdown-list">${legend}</ul>`;
+}
+function renderYearReport(){
+  const el=$('yearReport'); if(!el) return;
+  const startYM=$('yearStart').value,endYM=$('yearEnd').value;
+  if(!startYM||!endYM){ el.innerHTML=''; return; }
+  const [sy,sm]=startYM.split('-').map(Number),[ey,em]=endYM.split('-').map(Number);
+  const periodStart=new Date(sy,sm-1,1),periodEnd=new Date(ey,em,0);
+  const cats=aggregateByCategory(periodStart,periodEnd);
+  const varTotal=Object.values(cats).reduce((a,b)=>a+b,0);
+  const prevCats=aggregateByCategory(new Date(sy-1,sm-1,1),new Date(ey-1,em,0));
+  const prevTotal=Object.values(prevCats).reduce((a,b)=>a+b,0);
+  let fixedTotal=0,specialTotal=0,cm=new Date(sy,sm-1,1);
+  while(cm<=periodEnd){
+    fixedTotal+=getMonthFixed(cm.getFullYear(),cm.getMonth()+1).reduce((s,i)=>s+i.amt,0);
+    specialTotal+=getMonthSpecial(cm.getFullYear(),cm.getMonth()+1).reduce((s,i)=>s+i.amt,0);
+    cm=new Date(cm.getFullYear(),cm.getMonth()+1,1);
+  }
+  const topCats=Object.keys(cats).sort((a,b)=>cats[b]-cats[a]).slice(0,5);
+  const diff=varTotal-prevTotal;
+  const yoy=prevTotal>0?`前年同期 ${fmt(prevTotal)}円（${diff>=0?'+':''}${fmt(diff)}円 / ${prevTotal?((diff/prevTotal*100).toFixed(1)):'-'}%）`:'前年同期のデータなし';
+  const topStores=topStoreByCategory(periodStart,periodEnd);
+  el.innerHTML=`<ul class="breakdown-list">
+    <li class="breakdown-item"><span class="breakdown-label">期間</span><span class="breakdown-amount">${sy}年${sm}月〜${ey}年${em}月</span></li>
+    <li class="breakdown-item"><span class="breakdown-label">変動支出</span><span class="breakdown-amount">${fmt(varTotal)}円</span></li>
+    <li class="breakdown-item"><span class="breakdown-label">固定費</span><span class="breakdown-amount">${fmt(fixedTotal)}円</span></li>
+    <li class="breakdown-item"><span class="breakdown-label">特別出費</span><span class="breakdown-amount">${fmt(specialTotal)}円</span></li>
+    <li class="breakdown-item"><span class="breakdown-label" style="font-weight:700">合計</span><span class="breakdown-amount" style="font-weight:700">${fmt(varTotal+fixedTotal+specialTotal)}円</span></li>
+    <li class="breakdown-item"><span class="breakdown-label">変動支出の前年同期比</span><span class="breakdown-amount">${yoy}</span></li>
+    ${topCats.map((c,i)=>{const t=topStores[c];return `<li class="breakdown-item" data-cat-year-detail="${c}"><span class="breakdown-label">${i+1}位 ${c}${t?`<span style="display:block;font-size:.82em;color:#666;margin-top:2px">最多: ${t.store} ¥${fmt(t.total)}（${t.count}件）</span>`:''}</span><span class="breakdown-amount">${fmt(cats[c])}円</span></li>`;}).join('')}
+  </ul><p style="font-size:.85em;color:#888;margin:8px 0 0">詳しい振り返りと来年の作戦は、年末にMuseがこのチャットで報告します。</p>`;
 }
 function renderYearCategoryTrend(sy,sm,ey,em,cats){
   const sel=$('yearTrendCat'); if(!sel) return;
@@ -2755,6 +2820,7 @@ function runSearch(){
   }).join('');
   $('searchResultTotal').textContent=`${results.length}件 / 合計 ${fmt(total)} 円`;
 }
+$('yearReportBtn').addEventListener('click',renderYearReport);
 $('openHelpBtn').addEventListener('click',()=>{$('helpModal').style.display='flex';});
 $('helpCloseBtn').addEventListener('click',()=>{$('helpModal').style.display='none';});
 $('helpCloseTop').addEventListener('click',()=>{$('helpModal').style.display='none';});
