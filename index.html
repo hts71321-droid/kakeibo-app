@@ -497,6 +497,10 @@
       </div>
     </div>
     <div class="card"><h2>💼 期間収支サマリー</h2><div id="yearSummary"></div></div>
+    <div class="card">
+      <h2>💰 収入内訳<span class="hint">（給与・賞与を分けて表示）</span></h2>
+      <div id="yearIncomeDetail"></div>
+    </div>
     <div class="card" id="yearBudgetCard" style="display:none">
       <h2>💰 年間変動費 予算対比</h2>
       <div id="yearBudgetSummary"></div>
@@ -830,7 +834,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v44';
+const APP_VERSION = 'v45';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1703,7 +1707,7 @@ function renderYear(){
   $('yearLabel').textContent=`${year}年`;
   if(yearViewYear!==year){yearViewYear=year;setYearPeriodDefaults();}
   const startYM=$('yearStart').value||`${year}-01`, endYM=$('yearEnd').value||`${year}-12`;
-  if(startYM>endYM){ $('yearSummary').innerHTML='<div class="empty">開始月が終了月より後です</div>';$('yearMonthList').innerHTML='';$('yearCategoryList').innerHTML='';$('yearVarTotal').textContent='変動支出合計: 0 円';$('yearComparison').innerHTML='';const yfd=$('yearFixedDetail'); if(yfd) yfd.innerHTML='';return; }
+  if(startYM>endYM){ $('yearSummary').innerHTML='<div class="empty">開始月が終了月より後です</div>';$('yearMonthList').innerHTML='';$('yearCategoryList').innerHTML='';$('yearVarTotal').textContent='変動支出合計: 0 円';$('yearComparison').innerHTML='';const yfd=$('yearFixedDetail'); if(yfd) yfd.innerHTML='';const yid=$('yearIncomeDetail'); if(yid) yid.innerHTML='';return; }
   const [sy,sm]=startYM.split('-').map(Number),[ey,em]=endYM.split('-').map(Number);
   const periodStart=new Date(sy,sm-1,1),periodEnd=new Date(ey,em,0);
   let yearVar=0,yearInc=0,yearFix=0,yearSp=0;
@@ -1739,6 +1743,7 @@ function renderYear(){
     <div class="summary-row balance ${yb>=0?'positive':'negative'}"><span>💼 期間収支</span><span>${yb>=0?'+':''}${fmt(yb)} 円</span></div>`;
   renderYearComparison(year,startYM,endYM,sy,sm,ey,em,periodEnd);
   renderYearFixedDetail(year,sy,sm,ey,em);
+  renderYearIncomeDetail(year,sy,sm,ey,em);
   renderYearBudget(year);
   // 月別推移（集計期間内の各月）
   const monthTrendPoints=monthItems.map(mi=>({label:mi.label,value:mi.amount,jump:['jump-month',mi.jumpMonth]}));
@@ -1881,6 +1886,54 @@ function renderEntertainmentSubYear(periodStart,periodEnd){
   card.style.display='block';
 }
 
+
+
+function renderYearIncomeDetail(year,sy,sm,ey,em){
+  const el=$('yearIncomeDetail'); if(!el) return;
+  const classify=(t)=>{ t=String(t||''); if(t.includes('賞与')||t.includes('ボーナス')) return 'bonus'; if(t.includes('給与')) return 'salary'; return 'other'; };
+  const rows=[]; let cm=new Date(sy,sm-1,1); const end=new Date(ey,em,0);
+  let tSal=0,tBon=0,tOth=0,salMonths=0,bonCount=0;
+  const perPerson={};
+  while(cm<=end){
+    const y=cm.getFullYear(), m=cm.getMonth()+1;
+    let sal=0,bon=0,oth=0;
+    getMonthIncomes(y,m).forEach(i=>{
+      const c=classify(i.type);
+      if(c==='salary'){sal+=i.amt;} else if(c==='bonus'){bon+=i.amt;bonCount++;} else {oth+=i.amt;}
+      if(!perPerson[i.person]) perPerson[i.person]={salary:0,bonus:0,other:0};
+      perPerson[i.person][c==='salary'?'salary':c==='bonus'?'bonus':'other']+=i.amt;
+    });
+    if(sal>0) salMonths++;
+    tSal+=sal; tBon+=bon; tOth+=oth;
+    rows.push({label:`${m}月`,sal,bon,oth,total:sal+bon+oth});
+    cm=new Date(cm.getFullYear(),cm.getMonth()+1,1);
+  }
+  const total=tSal+tBon+tOth, noBonus=total-tBon;
+  if(total===0){ el.innerHTML='<div class="empty">データなし</div>'; return; }
+  const salAvg=salMonths>0?Math.round(tSal/salMonths):0;
+  const personRows=Object.entries(perPerson).filter(([,v])=>v.salary+v.bonus+v.other>0);
+  el.innerHTML=`
+    <div class="summary-row income"><span>💰 収入合計</span><span>${fmt(total)} 円</span></div>
+    <div class="summary-row income" style="font-weight:700;border-top:2px solid currentColor"><span>🧾 ボーナス除き収入合計</span><span>${fmt(noBonus)} 円</span></div>
+    <div class="summary-row"><span>💴 給与（手取り）合計</span><span>${fmt(tSal)} 円 <span style="color:#888">（月平均 ${fmt(salAvg)} 円）</span></span></div>
+    <div class="summary-row"><span>🎁 賞与合計</span><span>${fmt(tBon)} 円 <span style="color:#888">（${bonCount}回）</span></span></div>
+    ${tOth>0?`<div class="summary-row"><span>📦 その他収入</span><span>${fmt(tOth)} 円</span></div>`:''}
+    <div class="cmp-table" style="grid-template-columns:1fr repeat(4,1.2fr);margin-top:12px">
+      <div class="cmp-hd">月</div><div class="cmp-hd cmp-r">給与</div><div class="cmp-hd cmp-r">賞与</div><div class="cmp-hd cmp-r">その他</div><div class="cmp-hd cmp-r">合計</div>
+      ${rows.map(r=>`
+        <div style="color:#555">${r.label}</div>
+        <div class="cmp-r" style="font-weight:600">${r.sal?fmt(r.sal):'-'}</div>
+        <div class="cmp-r">${r.bon?fmt(r.bon):'-'}</div>
+        <div class="cmp-r">${r.oth?fmt(r.oth):'-'}</div>
+        <div class="cmp-r" style="font-weight:600">${r.total?fmt(r.total):'-'}</div>`).join('')}
+      <div class="cmp-total" style="font-weight:700">合計</div>
+      <div class="cmp-total cmp-r" style="font-weight:700">${fmt(tSal)}</div>
+      <div class="cmp-total cmp-r" style="font-weight:700">${fmt(tBon)}</div>
+      <div class="cmp-total cmp-r" style="font-weight:700">${fmt(tOth)}</div>
+      <div class="cmp-total cmp-r" style="font-weight:700">${fmt(total)}</div>
+    </div>
+    ${personRows.length>1?`<div style="margin-top:12px;font-size:.85em;color:#555">${personRows.map(([name,v])=>`<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #f0f0f0"><span>${name}</span><span>給与 ${fmt(v.salary)}／賞与 ${fmt(v.bonus)}${v.other?`／その他 ${fmt(v.other)}`:''}／賞与除き ${fmt(v.salary+v.other)} 円</span></div>`).join('')}</div>`:''}`;
+}
 
 function renderYearFixedDetail(year,sy,sm,ey,em){
   const el=$('yearFixedDetail'); if(!el) return;
