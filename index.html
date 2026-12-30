@@ -632,6 +632,7 @@
     </div>
     <div class="sub-pane" id="sub-budget">
       <div class="cat-card">
+        <div class="hint" id="budgetYearLabel" style="margin-bottom:10px;font-weight:700;color:#e67e22"></div>
         <div class="cat-header"><div><div class="cat-name">📊 月間変動費予算</div></div></div>
         <label>毎月の変動支出目標額（円）</label>
         <input type="number" id="budgetMonthlyInput" inputmode="numeric" placeholder="例: 300000">
@@ -873,7 +874,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v51';
+const APP_VERSION = 'v52';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -956,11 +957,12 @@ function loadMeta(){
 }
 
 // ==================== 予算 ====================
-function getBudget(){ return loadMeta().budget||{monthlyVariableDefault:0,enableCarryOver:false,categories:{}}; }
+function getBudget(year){ const m=loadMeta(); const g=m.budget||{monthlyVariableDefault:0,enableCarryOver:false,categories:{}}; if(year){ const by=m.budgetByYear||{}; if(by[year]) return Object.assign({},g,by[year]); } return g; }
+function saveBudgetForYear(year,b){ const m=loadMeta(); if(!m.budgetByYear) m.budgetByYear={}; if(!m.budgetByYear[2026]&&m.budget) m.budgetByYear[2026]=JSON.parse(JSON.stringify(m.budget)); m.budgetByYear[year]=JSON.parse(JSON.stringify(b)); saveMeta(m); }
 function saveBudgetSettings(b){ const m=loadMeta(); m.budget=b; saveMeta(m); }
 
 function computeCarryOver(year,mIdx){
-  const b=getBudget();
+  const b=getBudget(year);
   if(!b.enableCarryOver||!b.monthlyVariableDefault) return 0;
   const py=mIdx===1?year-1:year, pm=mIdx===1?12:mIdx-1;
   const ps=new Date(py,pm-1,1), pe=new Date(py,pm,0);
@@ -1004,8 +1006,8 @@ function renderBreakdown(listEl,items){
   }).join('');
 }
 
-function renderCategoryWithBudget(listEl,cats){
-  const b=getBudget(), cb=b.categories||{};
+function renderCategoryWithBudget(listEl,cats,year){
+  const b=getBudget(year), cb=b.categories||{};
   const hasBudgets=Object.values(cb).some(v=>v>0);
   const allKeys=[];
   STD_CATS.forEach(c=>allKeys.push(c));
@@ -1276,7 +1278,7 @@ $('addBtn').addEventListener('click',()=>{
   renderDay();updateDatalist();
   if(isNewEntry){
     // 予算オーバー警告（新規追加時のみ）
-    const b=getBudget();
+    const b=getBudget(new Date(date).getFullYear());
     if(b.monthlyVariableDefault){
       const d=new Date(date),ms=getMonthStart(d),me=getMonthEnd(d);
       const monthTotal=aggregatePeriodTotal(ms,me);
@@ -1432,7 +1434,7 @@ function renderMonth(){
   $('monthVarTotal').textContent=`変動支出合計: ${fmt(varTotal)} 円`;
 
   const cats=aggregateByCategory(start,end);
-  renderCategoryWithBudget($('monthCategoryList'),cats);
+  renderCategoryWithBudget($('monthCategoryList'),cats,year);
 
   const fixedAll=getMonthFixed(year,mIdx);
   const savings=fixedAll.filter(i=>i.category==='預貯金');
@@ -1505,7 +1507,7 @@ function showMonthSummaryDetail(type){
 }
 
 function renderMonthBudget(year,mIdx,varTotal){
-  const b=getBudget();
+  const b=getBudget(year);
   if(!b.monthlyVariableDefault){ $('monthBudgetCard').style.display='none'; return; }
   $('monthBudgetCard').style.display='block';
   const carryOver=computeCarryOver(year,mIdx),eff=b.monthlyVariableDefault+carryOver;
@@ -1563,7 +1565,7 @@ function buildTrendChart(points,opts={}){
   return svg+'</svg>';
 }
 function renderMonthTrend(year,mIdx){
-  const points=[]; const b=getBudget();
+  const points=[]; const b=getBudget(year);
   for(let k=11;k>=0;k--){
     const d=new Date(year,mIdx-1-k,1),y=d.getFullYear(),m=d.getMonth()+1;
     const v=aggregatePeriodTotal(new Date(y,m-1,1),new Date(y,m,0));
@@ -1738,7 +1740,7 @@ function renderYearCategoryTrend(sy,sm,ey,em,cats){
     points.push({label:`${m}月`,value:v,jump:['cat-year-month',`${_yearTrendCat}|${y}|${m}`]});
     cm=new Date(cm.getFullYear(),cm.getMonth()+1,1);
   }
-  const b=getBudget(),avg=(b.categories&&b.categories[_yearTrendCat])||0;
+  const b=getBudget(sy),avg=(b.categories&&b.categories[_yearTrendCat])||0;
   $('yearCategoryTrend').innerHTML=buildTrendChart(points,{avg});
 }
 function renderYear(){
@@ -1787,7 +1789,7 @@ function renderYear(){
   renderYearBudget(year);
   // 月別推移（集計期間内の各月）
   const monthTrendPoints=monthItems.map(mi=>({label:mi.label,value:mi.amount,jump:['jump-month',mi.jumpMonth]}));
-  const b=getBudget();
+  const b=getBudget(year);
   $('yearMonthTrend').innerHTML=buildTrendChart(monthTrendPoints,{avg:b.monthlyVariableDefault||0});
   // 年別推移（過去5年の年間変動費）
   const yearPoints=[];
@@ -1801,7 +1803,7 @@ function renderYear(){
 }
 
 function renderYearBudget(year){
-  const b=getBudget();
+  const b=getBudget(year);
   if(!b.monthlyVariableDefault){$('yearBudgetCard').style.display='none';return;}
   $('yearBudgetCard').style.display='block';
   const annualBudget=b.monthlyVariableDefault*12;
@@ -1834,6 +1836,11 @@ function renderYearBudget(year){
   }
   // カテゴリ別内訳
   const cb=b.categories||{};
+  const entSubBudget=b.entSubs||{};
+  const entSubActual={};
+  { const data=loadDayData(); const ss=`${year}-01-01`, ee=`${year}-${pad(lastMonth)}-${pad(new Date(year,lastMonth,0).getDate())}`;
+    Object.keys(data).forEach(date=>{ if(date>=ss&&date<=ee) getDayEntry(date).purchases.forEach(p=>{ if(p.category==='娯楽費'&&p.subCat) entSubActual[p.subCat]=(entSubActual[p.subCat]||0)+Number(p.amount||0); }); });
+  }
   const yearCats=aggregateByCategory(new Date(year,0,1),new Date(year,lastMonth,0));
   const catRows=[];
   STD_CATS.forEach(cat=>{
@@ -1844,6 +1851,33 @@ function renderYearBudget(year){
   if(catRows.length){
     html+=`<div style="margin-top:12px;border-top:1px solid #f0f0f0;padding-top:8px"><div style="font-size:.82em;font-weight:700;color:#555;margin-bottom:6px">カテゴリ別 <span style="font-weight:400;color:#aaa">（タップで月別明細）</span></div>`;
     catRows.forEach(({cat,actual,annCb})=>{
+      if(cat==='娯楽費'){
+        // 娯楽費はサブカテゴリ分を分けて表示
+        const subNames=[...new Set([...Object.keys(entSubActual),...Object.keys(entSubBudget)])];
+        if(subNames.length){
+          html+=`<div style="padding:7px 4px 2px;border-bottom:1px solid #f5f5f5">
+            <div style="display:flex;justify-content:space-between;align-items:baseline">
+              <span style="font-size:.88em;color:#555">娯楽費（合計）</span>
+              <span style="font-weight:600;font-size:.88em">${fmt(actual)}${annCb?`<span style="color:#aaa;font-size:.82em"> / ${fmt(annCb)}円</span>`:' 円'}</span>
+            </div></div>`;
+          subNames.forEach(sn=>{
+            const sa=entSubActual[sn]||0, sb2=(entSubBudget[sn]||0)*12;
+            const pct3=sb2>0?Math.min(100,Math.round(sa/sb2*100)):0;
+            const col3=pct3>=100?'#e74c3c':pct3>=80?'#e67e22':'#27ae60';
+            const rem3=sb2-sa;
+            html+=`<div style="padding:6px 4px 6px 18px;border-bottom:1px solid #f5f5f5">
+              <div style="display:flex;justify-content:space-between;align-items:baseline">
+                <span style="font-size:.85em;color:#8e44ad">└ ${sn}</span>
+                <span style="font-weight:600;font-size:.85em">${fmt(sa)}${sb2?`<span style="color:#aaa;font-size:.82em"> / ${fmt(sb2)}円</span>`:' 円'}</span>
+              </div>
+              ${sb2?`<div class="bbar" style="margin:3px 0 1px"><div class="bbar-fill" style="width:${pct3}%;background:${col3}"></div></div><div style="font-size:.72em;text-align:right;color:${rem3>=0?'#27ae60':'#e74c3c'}">${rem3>=0?'残 '+fmt(rem3)+'円':'超 '+fmt(-rem3)+'円'}</div>`:''}
+            </div>`;
+          });
+          const otherEnt=actual-subNames.reduce((sum,sn)=>sum+(entSubActual[sn]||0),0);
+          if(otherEnt>0) html+=`<div style="padding:6px 4px 6px 18px;border-bottom:1px solid #f5f5f5"><div style="display:flex;justify-content:space-between"><span style="font-size:.85em;color:#999">└ （サブカテゴリなし）</span><span style="font-weight:600;font-size:.85em">${fmt(otherEnt)} 円</span></div></div>`;
+          return;
+        }
+      }
       const pct2=annCb>0?Math.min(100,Math.round(actual/annCb*100)):0;
       const col2=pct2>=100?'#e74c3c':pct2>=80?'#e67e22':'#27ae60';
       const rem2=annCb-actual;
@@ -2011,7 +2045,7 @@ function renderYearSpecialDetail(year,sy,sm,ey,em){
   const txGroups={};
   cur.forEach(t=>{ if(!txGroups[t.category]) txGroups[t.category]=[]; txGroups[t.category].push(t); });
   Object.values(txGroups).forEach(list=>list.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))));
-  const sb=getBudget(); const sBudget=Number(sb.specialAnnual||0); const sCatBudget=sb.specialCategories||{};
+  const sb=getBudget(year); const sBudget=Number(sb.specialAnnual||0); const sCatBudget=sb.specialCategories||{};
   const catBudgetOf=(name)=>{ const meta=loadMeta(); const c=(meta.specialExpenses.categories||[]).find(x=>x.name===name); return c?Number(sCatBudget[c.id]||0):0; };
   el.innerHTML=`
     ${sBudget>0?`<div class="summary-row expense"><span>🎯 特別出費 年間予算</span><span>${fmt(sBudget)} 円 <span style="color:#888">（残り ${fmt(sBudget-tc)} 円）</span></span></div>`:''}
@@ -2250,7 +2284,8 @@ function handleAddSpecialTx(){
 }
 
 function renderBudgetSub(){
-  const b=getBudget();
+  const b=getBudget(currentRegularYear);
+  const yl=$('budgetYearLabel'); if(yl) yl.textContent=`🎯 対象: ${currentRegularYear}年の予算（上の年セレクタで切り替え。他の年の予算は変わりません）`;
   $('budgetMonthlyInput').value=b.monthlyVariableDefault||'';
   const sbEl=$('budgetSpecialAnnualInput'); if(sbEl) sbEl.value=b.specialAnnual||'';
   const scbEl=$('specialCategoryBudgetList');
@@ -2265,20 +2300,32 @@ function renderBudgetSub(){
   $('budgetCarryOver').checked=b.enableCarryOver||false;
   const allCats=[...new Set([...STD_CATS,...getCustomCategories()])];
   const cb=b.categories||{};
-  $('categoryBudgetList').innerHTML=allCats.map(cat=>`
+  const entSubs=(loadMeta().entertainmentSubs||[]); const eb=b.entSubs||{};
+  $('categoryBudgetList').innerHTML=allCats.map(cat=>{
+    let row=`
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
       <span style="width:68px;flex-shrink:0;font-size:0.85em;color:#555">${cat}</span>
       <input type="number" inputmode="numeric" class="cat-budget-input" data-cat="${cat}" value="${cb[cat]||''}" placeholder="0" style="flex:1;padding:8px;font-size:0.9em;border:1px solid #ddd;border-radius:8px">
       <span style="font-size:.8em;color:#888;flex-shrink:0">円/月</span>
+    </div>`;
+    if(cat==='娯楽費'&&entSubs.length){
+      row+=entSubs.map(sub=>`
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+      <span style="width:68px;flex-shrink:0;font-size:0.85em;color:#8e44ad">└ ${sub.name}</span>
+      <input type="number" inputmode="numeric" class="ent-sub-budget-input" data-sub="${sub.name}" value="${eb[sub.name]||''}" placeholder="0" style="flex:1;padding:8px;font-size:0.9em;border:1px solid #ddd;border-radius:8px">
+      <span style="font-size:.8em;color:#888;flex-shrink:0">円/月</span>
     </div>`).join('');
+    }
+    return row;
+  }).join('');
 }
 
 document.addEventListener('DOMContentLoaded',()=>{});
 $('saveBudgetBtn').addEventListener('click',()=>{
-  const b=getBudget();
+  const b=getBudget(currentRegularYear);
   b.monthlyVariableDefault=Number($('budgetMonthlyInput').value)||0;
   b.enableCarryOver=$('budgetCarryOver').checked;
-  saveBudgetSettings(b); alert('予算を保存しました ✅');
+  saveBudgetForYear(currentRegularYear,b); alert(`${currentRegularYear}年の予算を保存しました ✅`);
   if(_currentTab==='month') renderMonth();
 });
 // ==================== 日タブ: 特別出費モーダル ====================
@@ -2312,25 +2359,28 @@ function updateBudgetTotals(){
   const mv=Number($('budgetMonthlyInput')?.value)||0;
   const mt=$('budgetMonthlyTotal'); if(mt) mt.textContent=mv?`月額 ${fmt(mv)} 円 ／ 年換算 ${fmt(mv*12)} 円`:'';
   let catSum=0; document.querySelectorAll('.cat-budget-input').forEach(i=>{ catSum+=Number(i.value)||0; });
-  const ct=$('categoryBudgetTotal'); if(ct) ct.textContent=catSum?`カテゴリ別 合計: ${fmt(catSum)} 円／月 ／ 年換算 ${fmt(catSum*12)} 円`:'';
+  let entSubSum=0; document.querySelectorAll('.ent-sub-budget-input').forEach(i=>{ entSubSum+=Number(i.value)||0; });
+  const ct=$('categoryBudgetTotal'); if(ct) ct.textContent=catSum?`カテゴリ別 合計: ${fmt(catSum)} 円／月 ／ 年換算 ${fmt(catSum*12)} 円${entSubSum?`（うち娯楽費サブカテゴリ分 ${fmt(entSubSum)} 円／月）`:''}`:'';
   const sa=Number($('budgetSpecialAnnualInput')?.value)||0;
   let spCatSum=0; document.querySelectorAll('.special-cat-budget-input').forEach(i=>{ spCatSum+=Number(i.value)||0; });
   const st=$('specialBudgetTotal'); if(st) st.textContent=(sa||spCatSum)?`年間予算: ${fmt(sa)} 円${spCatSum?` ／ 大分類別 合計: ${fmt(spCatSum)} 円`:''}`:'';
 }
 ['budgetMonthlyInput','budgetSpecialAnnualInput'].forEach(id=>{ const el=$(id); if(el) el.addEventListener('input',updateBudgetTotals); });
-document.addEventListener('input',e=>{ if(e.target.classList?.contains('cat-budget-input')||e.target.classList?.contains('special-cat-budget-input')) updateBudgetTotals(); });
+document.addEventListener('input',e=>{ if(e.target.classList?.contains('cat-budget-input')||e.target.classList?.contains('special-cat-budget-input')||e.target.classList?.contains('ent-sub-budget-input')) updateBudgetTotals(); });
 
 $('saveSpecialBudgetBtn').addEventListener('click',()=>{
-  const b=getBudget();
+  const b=getBudget(currentRegularYear);
   b.specialAnnual=Number($('budgetSpecialAnnualInput').value)||0;
   b.specialCategories={};
   document.querySelectorAll('.special-cat-budget-input').forEach(inp=>{ const v=Number(inp.value); if(v>0) b.specialCategories[inp.dataset.catid]=v; });
-  saveBudgetSettings(b); alert('特別出費予算を保存しました ✅');
+  saveBudgetForYear(currentRegularYear,b); alert(`${currentRegularYear}年の特別出費予算を保存しました ✅`);
 });
 $('saveCategoryBudgetBtn').addEventListener('click',()=>{
-  const b=getBudget(); b.categories={};
+  const b=getBudget(currentRegularYear); b.categories={};
   document.querySelectorAll('.cat-budget-input').forEach(inp=>{ const v=Number(inp.value); if(v>0) b.categories[inp.dataset.cat]=v; });
-  saveBudgetSettings(b); alert('カテゴリ予算を保存しました ✅');
+  b.entSubs={};
+  document.querySelectorAll('.ent-sub-budget-input').forEach(inp=>{ const v=Number(inp.value); if(v>0) b.entSubs[inp.dataset.sub]=v; });
+  saveBudgetForYear(currentRegularYear,b); alert(`${currentRegularYear}年のカテゴリ予算を保存しました ✅`);
   if(_currentTab==='month') renderMonth();
 });
 
@@ -2877,7 +2927,7 @@ function gatherMonthData(year,mIdx){
   const fixed=getMonthFixed(year,mIdx),fixedTotal=fixed.reduce((s,i)=>s+i.amt,0);
   const incomes=getMonthIncomes(year,mIdx),incomeTotal=incomes.reduce((s,i)=>s+i.amt,0);
   const special=getMonthSpecial(year,mIdx),specialTotal=special.reduce((s,i)=>s+i.amt,0);
-  return {year,mIdx,label:`${year}年${mIdx}月`,varTotal,cats,fixedTotal,incomeTotal,specialTotal,budget:getBudget().monthlyVariableDefault||0};
+  return {year,mIdx,label:`${year}年${mIdx}月`,varTotal,cats,fixedTotal,incomeTotal,specialTotal,budget:getBudget(year).monthlyVariableDefault||0};
 }
 function buildAutoAnalysis(cur,prev,prevYr){
   const sign=(v,unit='円')=>(v>=0?'+':'')+fmt(v)+(unit||'');
