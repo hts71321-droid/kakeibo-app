@@ -834,7 +834,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v45';
+const APP_VERSION = 'v46';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1739,7 +1739,7 @@ function renderYear(){
     <div class="summary-row expense"><span>🛒 変動支出合計</span><span>${fmt(yearVar)} 円</span></div>
     <div class="summary-row expense"><span>📌 固定費合計</span><span>${fmt(yearFix)} 円</span></div>
     <div class="summary-row expense"><span>🎉 特別出費合計</span><span>${fmt(yearSp)} 円</span></div>
-    <div class="summary-row expense" style="font-weight:700;border-top:2px solid currentColor"><span>🧾 支出合計（変動＋固定＋特別）</span><span>${fmt(yearVar+yearFix+yearSp)} 円</span></div>
+    <div class="summary-row expense" style="font-weight:700;border-top:2px solid currentColor"><span>🧾 支出合計（変動＋固定＋特別）</span><span>${fmt(yearVar+yearFix+yearSp)} 円 <span style="color:#888;font-weight:400">／月平均 ${fmt(Math.round((yearVar+yearFix+yearSp)/monthItems.length))} 円</span></span></div>
     <div class="summary-row balance ${yb>=0?'positive':'negative'}"><span>💼 期間収支</span><span>${yb>=0?'+':''}${fmt(yb)} 円</span></div>`;
   renderYearComparison(year,startYM,endYM,sy,sm,ey,em,periodEnd);
   renderYearFixedDetail(year,sy,sm,ey,em);
@@ -1913,8 +1913,8 @@ function renderYearIncomeDetail(year,sy,sm,ey,em){
   const salAvg=salMonths>0?Math.round(tSal/salMonths):0;
   const personRows=Object.entries(perPerson).filter(([,v])=>v.salary+v.bonus+v.other>0);
   el.innerHTML=`
-    <div class="summary-row income"><span>💰 収入合計</span><span>${fmt(total)} 円</span></div>
-    <div class="summary-row income" style="font-weight:700;border-top:2px solid currentColor"><span>🧾 ボーナス除き収入合計</span><span>${fmt(noBonus)} 円</span></div>
+    <div class="summary-row income"><span>💰 収入合計</span><span>${fmt(total)} 円 <span style="color:#888;font-weight:400">／月平均 ${fmt(Math.round(total/rows.length))} 円</span></span></div>
+    <div class="summary-row income" style="font-weight:700;border-top:2px solid currentColor"><span>🧾 ボーナス除き収入合計</span><span>${fmt(noBonus)} 円 <span style="color:#888;font-weight:400">／月平均 ${fmt(Math.round(noBonus/rows.length))} 円</span></span></div>
     <div class="summary-row"><span>💴 給与（手取り）合計</span><span>${fmt(tSal)} 円 <span style="color:#888">（月平均 ${fmt(salAvg)} 円）</span></span></div>
     <div class="summary-row"><span>🎁 賞与合計</span><span>${fmt(tBon)} 円 <span style="color:#888">（${bonCount}回）</span></span></div>
     ${tOth>0?`<div class="summary-row"><span>📦 その他収入</span><span>${fmt(tOth)} 円</span></div>`:''}
@@ -1977,7 +1977,7 @@ function renderYearFixedDetail(year,sy,sm,ey,em){
         ${diffCell(g.c,g.p)}
       </div>
     </div>`).join('')}
-    <div style="display:flex;justify-content:space-between;font-weight:700;padding:8px 0;border-top:2px solid #34495e"><span>📌 固定費合計</span><span>${fmt(tc)} 円 <span style="color:#888;font-weight:400">（前年 ${fmt(tp)} 円）</span></span></div>`;
+    <div style="display:flex;justify-content:space-between;font-weight:700;padding:8px 0;border-top:2px solid #34495e"><span>📌 固定費合計</span><span>${fmt(tc)} 円 <span style="color:#888;font-weight:400">／月平均 ${fmt(Math.round(tc/months.length))} 円（前年 ${fmt(tp)} 円）</span></span></div>`;
 }
 
 function renderYearComparison(year,startYM,endYM,sy,sm,ey,em,periodEnd){
