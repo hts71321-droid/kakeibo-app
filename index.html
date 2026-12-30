@@ -826,7 +826,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v42';
+const APP_VERSION = 'v43';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1731,6 +1731,7 @@ function renderYear(){
     <div class="summary-row expense"><span>🛒 変動支出合計</span><span>${fmt(yearVar)} 円</span></div>
     <div class="summary-row expense"><span>📌 固定費合計</span><span>${fmt(yearFix)} 円</span></div>
     <div class="summary-row expense"><span>🎉 特別出費合計</span><span>${fmt(yearSp)} 円</span></div>
+    <div class="summary-row expense" style="font-weight:700;border-top:2px solid currentColor"><span>🧾 支出合計（変動＋固定＋特別）</span><span>${fmt(yearVar+yearFix+yearSp)} 円</span></div>
     <div class="summary-row balance ${yb>=0?'positive':'negative'}"><span>💼 期間収支</span><span>${yb>=0?'+':''}${fmt(yb)} 円</span></div>`;
   renderYearComparison(year,startYM,endYM,sy,sm,ey,em,periodEnd);
   renderYearBudget(year);
