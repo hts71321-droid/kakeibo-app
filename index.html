@@ -672,11 +672,10 @@
     <div class="sub-pane" id="sub-ent">
       <div class="cat-card">
         <div class="cat-name" style="margin-bottom:12px">🎮 娯楽費 サブカテゴリ管理</div>
-        <div class="hint" style="margin-bottom:12px">入力時に「娯楽費」を選ぶと内訳を選択できます。年間予算を設定すると年タブで残額が確認できます。</div>
+        <div class="hint" style="margin-bottom:12px">入力時に「娯楽費」を選ぶと内訳を選択できます。予算は「📋 予算設定」タブのカテゴリ別予算で、サブカテゴリごとに月額で設定してください（年タブ・月タブの予算対比に反映されます）。</div>
         <div id="entSubList"></div>
         <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #eee">
           <input type="text" id="entSubNameInput" placeholder="名前（例: 拓）">
-          <input type="number" id="entSubBudgetInput" inputmode="numeric" placeholder="年間予算（円）">
           <button id="addEntSubBtn" class="btn btn-blue">+ 追加</button>
         </div>
       </div>
@@ -883,7 +882,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v57';
+const APP_VERSION = 'v58';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1015,13 +1014,34 @@ function renderBreakdown(listEl,items){
   }).join('');
 }
 
-function renderCategoryWithBudget(listEl,cats,year){
+function renderCategoryWithBudget(listEl,cats,year,start,end){
   const b=getBudget(year), cb=b.categories||{};
   const hasBudgets=Object.values(cb).some(v=>v>0);
   const allKeys=[];
   STD_CATS.forEach(c=>allKeys.push(c));
   Object.keys(cats).forEach(c=>{ if(c&&!STD_CATS.includes(c)&&Number(cats[c])>0) allKeys.push(c); });
   const uAmt=Number(cats['']||0);
+  const entSubB=(b.entSubs||{});
+  const entSubRowsHtml=(start&&end)?(()=>{
+    const subTotals={}; let noSub=0;
+    const data=loadDayData(),ss=formatYMD(start),ee=formatYMD(end);
+    Object.keys(data).forEach(date=>{ if(date>=ss&&date<=ee) getDayEntry(date).purchases.forEach(p=>{ if(p.category==='娯楽費'){ const a=Number(p.amount||0); if(p.subCat) subTotals[p.subCat]=(subTotals[p.subCat]||0)+a; else noSub+=a; } }); });
+    const names=[...new Set([...Object.keys(subTotals),...Object.keys(entSubB)])];
+    let h='';
+    names.forEach(sn=>{
+      const sa=subTotals[sn]||0, sb=Number(entSubB[sn]||0);
+      if(!sa&&!sb) return;
+      if(!sb){ h+=`<li class="breakdown-item"><span class="breakdown-label">　└ ${sn}</span><span class="breakdown-amount">${fmt(sa)}円</span></li>`; return; }
+      const pct=Math.min(100,Math.round(sa/sb*100)), col=pct>=100?'#e74c3c':pct>=80?'#e67e22':'#27ae60', rem=sb-sa;
+      h+=`<li class="breakdown-item" style="flex-direction:column;align-items:stretch;gap:3px">
+        <div style="display:flex;justify-content:space-between"><span class="breakdown-label">　└ ${sn}</span><span style="font-weight:600">${fmt(sa)}<span style="color:#aaa;font-size:.85em"> / ${fmt(sb)}円</span></span></div>
+        <div class="bbar"><div class="bbar-fill" style="width:${pct}%;background:${col}"></div></div>
+        <div style="font-size:.77em;text-align:right;color:${rem>=0?'#27ae60':'#e74c3c'}">${rem>=0?`残 ${fmt(rem)}円`:`超 ${fmt(-rem)}円`}</div>
+      </li>`;
+    });
+    if(noSub>0) h+=`<li class="breakdown-item"><span class="breakdown-label">　└ （サブカテゴリなし）</span><span class="breakdown-amount">${fmt(noSub)}円</span></li>`;
+    return h;
+  })():'';
   listEl.innerHTML=allKeys.map(cat=>{
     const actual=cats[cat]||0, budget=cb[cat]||0;
     const dimmed=actual===0&&!budget?' style="opacity:.35"':'';
@@ -1039,7 +1059,7 @@ function renderCategoryWithBudget(listEl,cats,year){
       <div class="bbar"><div class="bbar-fill" style="width:${pct}%;background:${col}"></div></div>
       <div style="font-size:.77em;text-align:right;color:${rem>=0?'#27ae60':'#e74c3c'}">${rem>=0?`残 ${fmt(rem)}円`:`超 ${fmt(-rem)}円`}</div>
     </li>`;
-  }).join('')+(uAmt>0?`<li class="breakdown-item" data-cat-detail=""><span class="breakdown-label">⚠️ 未分類</span><span class="breakdown-amount">${fmt(uAmt)}円</span></li>`:'');
+  }).map((rowHtml,idx)=>allKeys[idx]==='娯楽費'?rowHtml+entSubRowsHtml:rowHtml).join('')+(uAmt>0?`<li class="breakdown-item" data-cat-detail=""><span class="breakdown-label">⚠️ 未分類</span><span class="breakdown-amount">${fmt(uAmt)}円</span></li>`:'');
   if(!listEl.innerHTML) listEl.innerHTML='<li class="empty">データなし</li>';
 }
 
@@ -1478,7 +1498,7 @@ function renderMonth(){
   $('monthVarTotal').textContent=`変動支出合計: ${fmt(varTotal)} 円`;
 
   const cats=aggregateByCategory(start,end);
-  renderCategoryWithBudget($('monthCategoryList'),cats,year);
+  renderCategoryWithBudget($('monthCategoryList'),cats,year,start,end);
 
   const fixedAll=getMonthFixed(year,mIdx);
   const savings=fixedAll.filter(i=>i.category==='預貯金');
@@ -1909,7 +1929,7 @@ function renderYearBudget(year){
   const cb=b.categories||{};
   const entSubBudget=b.entSubs||{};
   const entSubAnnual={};
-  (loadMeta().entertainmentSubs||[]).forEach(sub=>{ const monthly=Number(entSubBudget[sub.name]||0); entSubAnnual[sub.name]=monthly>0?monthly*12:Number(sub.budget||0); });
+  (loadMeta().entertainmentSubs||[]).forEach(sub=>{ const monthly=Number(entSubBudget[sub.name]||0); entSubAnnual[sub.name]=monthly*12; });
   Object.keys(entSubBudget).forEach(k=>{ if(!(k in entSubAnnual)) entSubAnnual[k]=Number(entSubBudget[k]||0)*12; });
   const entSubActual={};
   { const data=loadDayData(); const ss=`${year}-01-01`, ee=`${year}-${pad(lastMonth)}-${pad(new Date(year,lastMonth,0).getDate())}`;
@@ -2018,8 +2038,9 @@ function renderEntertainmentSubYear(periodStart,periodEnd){
       else if(!p.subCat) noSubTotal+=Number(p.amount||0);
     });
   });
+  const entBudgetMap=getBudget(periodStart.getFullYear()).entSubs||{};
   $('entertainmentYearList').innerHTML=subs.map(s=>{
-    const total=totals[s.name]||0,budget=s.budget||0;
+    const total=totals[s.name]||0,budget=(Number(entBudgetMap[s.name]||0))*12;
     const pct=budget>0?Math.min(100,Math.round(total/budget*100)):0;
     const col=pct>=100?'#e74c3c':pct>=80?'#e67e22':'#27ae60';
     const rem=budget-total;
@@ -2267,14 +2288,13 @@ function renderEntertainmentSub(){
     if(_editingEntSubId===s.id){
       return `<div class="item-row" style="flex-direction:column;align-items:stretch;gap:8px">
         <input type="text" data-ent-sub-name-input="${s.id}" value="${s.name}" placeholder="名前">
-        <input type="number" inputmode="numeric" data-ent-sub-budget-input="${s.id}" value="${s.budget||0}" placeholder="年間予算（円）">
         <div class="item-actions" style="justify-content:flex-end">
           <button class="primary" data-save-ent-sub="${s.id}">保存</button>
           <button data-cancel-edit-ent-sub="${s.id}">キャンセル</button>
         </div>
       </div>`;
     }
-    return `<div class="item-row"><div class="item-info"><div class="item-label">${s.name}</div><div class="item-sub">年間予算: ¥${fmt(s.budget||0)}</div></div><div class="item-actions"><button class="primary" data-edit-ent-sub="${s.id}">編集</button><button class="del" data-del-ent-sub="${s.id}">×</button></div></div>`;
+    return `<div class="item-row"><div class="item-info"><div class="item-label">${s.name}</div></div><div class="item-actions"><button class="primary" data-edit-ent-sub="${s.id}">編集</button><button class="del" data-del-ent-sub="${s.id}">×</button></div></div>`;
   }).join('');
 }
 
@@ -2620,12 +2640,12 @@ document.addEventListener('click',e=>{
   if(t.id==='addFixedCatBtn') addCategory('fixed');
   if(t.id==='addSpecialCatBtn') addCategory('special');
   if(t.id==='addEntSubBtn'){
-    const name=$('entSubNameInput').value.trim(),budget=Number($('entSubBudgetInput').value)||0;
+    const name=$('entSubNameInput').value.trim(),budget=0;
     if(!name){alert('名前を入力してください');return;}
     const meta=loadMeta();if(!meta.entertainmentSubs)meta.entertainmentSubs=[];
     if(meta.entertainmentSubs.find(s=>s.name===name)){alert('同じ名前が既にあります');return;}
     meta.entertainmentSubs.push({id:genId(),name,budget});saveMeta(meta);
-    $('entSubNameInput').value='';$('entSubBudgetInput').value='';renderEntertainmentSub();return;
+    $('entSubNameInput').value='';renderEntertainmentSub();return;
   }
   if(t.dataset.delEntSub){
     if(!confirm('削除しますか？'))return;
@@ -2640,10 +2660,8 @@ document.addEventListener('click',e=>{
   if(t.dataset.saveEntSub){
     const id=t.dataset.saveEntSub;
     const meta=loadMeta(),s=(meta.entertainmentSubs||[]).find(x=>x.id===id);if(!s){_editingEntSubId=null;renderEntertainmentSub();return;}
-    const nameEl=document.querySelector(`[data-ent-sub-name-input="${id}"]`),budgetEl=document.querySelector(`[data-ent-sub-budget-input="${id}"]`);
-    const name=(nameEl?.value||'').trim();
-    if(!name){alert('名前を入力してください');return;}
-    s.name=name; s.budget=Number(budgetEl?.value)||0;
+    const nameEl=document.querySelector(`[data-ent-sub-name-input="${id}"]`);
+    if(nameEl) s.name=nameEl.value.trim()||s.name;
     saveMeta(meta); _editingEntSubId=null; renderEntertainmentSub(); return;
   }
   if(t.id==='addSpecialTxBtn'){ handleAddSpecialTx(); return; }
