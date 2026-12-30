@@ -195,6 +195,7 @@
     <span id="syncStatus">🔄 接続中...</span>
     <span id="appVersion" style="font-size:.75em;color:#aaa;margin-left:6px"></span>
     <span style="display:flex;gap:10px;align-items:center">
+      <button id="forceReloadBtn" style="background:none;border:none;color:#3498db;font-size:1em;cursor:pointer;padding:0">🔄 最新版に更新</button>
       <button id="openHelpBtn" style="background:none;border:none;color:#3498db;font-size:1em;cursor:pointer;padding:0">❓ ヘルプ</button>
       <button id="openSearchBtn" style="background:none;border:none;color:#3498db;font-size:1em;cursor:pointer;padding:0">🔍 検索</button>
       <button id="changeFamilyCodeBtn">コード変更</button>
@@ -834,7 +835,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v46';
+const APP_VERSION = 'v47';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -2926,6 +2927,7 @@ function runSearch(){
   $('searchResultTotal').textContent=`${results.length}件 / 合計 ${fmt(total)} 円`;
 }
 $('yearReportBtn').addEventListener('click',renderYearReport);
+$('forceReloadBtn').addEventListener('click',async()=>{ if(!confirm('最新版を読み込み直しますか？（入力途中の内容は消えます）'))return; try{ if('caches' in window){ const keys=await caches.keys(); await Promise.all(keys.map(k=>caches.delete(k))); } }catch(e){} const u=new URL(location.href); u.searchParams.set('_v',Date.now()); location.replace(u.toString()); });
 $('openHelpBtn').addEventListener('click',()=>{$('helpModal').style.display='flex';});
 $('helpCloseBtn').addEventListener('click',()=>{$('helpModal').style.display='none';});
 $('helpCloseTop').addEventListener('click',()=>{$('helpModal').style.display='none';});
