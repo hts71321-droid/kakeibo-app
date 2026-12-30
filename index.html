@@ -250,6 +250,7 @@
         <input type="date" id="editDateInput" style="width:100%">
       </div>
       <button id="addBtn" type="button" class="btn btn-blue">追加</button>
+      <button id="openSpecialTxBtn" type="button" class="btn btn-purple" style="margin-top:8px">🎉 特別出費を追加</button>
       <button id="cancelEditBtn" class="btn btn-gray" style="display:none">✕ 編集キャンセル</button>
     </div>
     <div class="card">
@@ -280,6 +281,28 @@
     </div>
     <div class="card" style="padding:12px">
       <button id="ocrOpenBtn" class="btn btn-orange" style="width:100%;margin:0">📷 手書きをカメラで読み取る（OCR）</button>
+    </div>
+  </div>
+
+  <!-- ========== 特別出費モーダル ========== -->
+  <div id="specialTxModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:1000;overflow-y:auto">
+    <div style="background:#fff;margin:16px auto;max-width:520px;border-radius:12px;padding:20px">
+      <h2 style="margin:0 0 12px">🎉 特別出費を追加</h2>
+      <label>日付</label>
+      <input type="date" id="spmDate" style="width:100%;box-sizing:border-box">
+      <label>大分類</label>
+      <select id="spmCat" style="width:100%;box-sizing:border-box"></select>
+      <label>項目名</label>
+      <input type="text" id="spmLabel" placeholder="例: エアコン購入、車検" style="width:100%;box-sizing:border-box">
+      <label>金額（円）</label>
+      <div style="display:flex;gap:6px;align-items:center">
+        <input type="number" id="spmAmount" inputmode="numeric" placeholder="例: 85000" style="flex:1">
+        <button id="spmCalcBtn" type="button" style="padding:10px 14px;background:#f39c12;color:#fff;border:none;border-radius:8px;font-size:18px;cursor:pointer;flex-shrink:0;touch-action:manipulation">🧮</button>
+      </div>
+      <label>メモ（任意）</label>
+      <input type="text" id="spmMemo" placeholder="任意" style="width:100%;box-sizing:border-box">
+      <button id="addSpecialTxModalBtn" class="btn btn-blue" style="margin-top:14px">追加</button>
+      <button id="closeSpecialTxModalBtn" class="btn btn-gray" style="margin-top:8px">✕ 閉じる</button>
     </div>
   </div>
 
@@ -619,6 +642,14 @@
         <button id="saveBudgetBtn" class="btn btn-blue">保存</button>
       </div>
       <div class="cat-card">
+        <div class="cat-header"><div><div class="cat-name">🎉 特別出費予算（年間）</div></div></div>
+        <label>特別出費の年間予算（円）</label>
+        <input type="number" id="budgetSpecialAnnualInput" inputmode="numeric" placeholder="例: 240000">
+        <div class="hint" style="margin:8px 0 12px">設定すると年タブの「特別出費 年間明細」で予算対比（残額）が見られます。大分類別の年間予算も下で設定できます（任意）。</div>
+        <div id="specialCategoryBudgetList"></div>
+        <button id="saveSpecialBudgetBtn" class="btn btn-blue">特別出費予算を保存</button>
+      </div>
+      <div class="cat-card">
         <div class="cat-header"><div><div class="cat-name">🏷️ カテゴリ別予算（月額）</div></div></div>
         <div class="hint" style="margin-bottom:12px">0のカテゴリは月タブで非表示になります</div>
         <div id="categoryBudgetList"></div>
@@ -839,7 +870,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v49';
+const APP_VERSION = 'v50';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1977,11 +2008,14 @@ function renderYearSpecialDetail(year,sy,sm,ey,em){
   const txGroups={};
   cur.forEach(t=>{ if(!txGroups[t.category]) txGroups[t.category]=[]; txGroups[t.category].push(t); });
   Object.values(txGroups).forEach(list=>list.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))));
+  const sb=getBudget(); const sBudget=Number(sb.specialAnnual||0); const sCatBudget=sb.specialCategories||{};
+  const catBudgetOf=(name)=>{ const meta=loadMeta(); const c=(meta.specialExpenses.categories||[]).find(x=>x.name===name); return c?Number(sCatBudget[c.id]||0):0; };
   el.innerHTML=`
+    ${sBudget>0?`<div class="summary-row expense"><span>🎯 特別出費 年間予算</span><span>${fmt(sBudget)} 円 <span style="color:#888">（残り ${fmt(sBudget-tc)} 円）</span></span></div>`:''}
     <div class="summary-row expense" style="font-weight:700"><span>🎉 特別出費合計</span><span>${fmt(tc)} 円 <span style="color:#888;font-weight:400">／月平均 ${fmt(Math.round(tc/Math.max(1,monthCount)))} 円（前年同期間 ${fmt(tp)} 円${tp>0?`／差 ${td>0?'+':''}${fmt(td)} 円（${tpct>0?'+':''}${tpct}%）`:''}）</span></span></div>
     ${glist.map(g=>`
     <div style="margin-bottom:12px">
-      <div style="display:flex;justify-content:space-between;font-weight:600;color:#34495e;padding:6px 0;border-bottom:1px solid #ecf0f1"><span>📂 ${g.name}</span><span>${fmt(g.c)}円</span></div>
+      <div style="display:flex;justify-content:space-between;font-weight:600;color:#34495e;padding:6px 0;border-bottom:1px solid #ecf0f1"><span>📂 ${g.name}</span><span>${fmt(g.c)}円${catBudgetOf(g.name)>0?` <span style="color:#888;font-weight:400">／予算 ${fmt(catBudgetOf(g.name))}円（残り ${fmt(catBudgetOf(g.name)-g.c)}円）</span>`:''}</span></div>
       <div class="cmp-table col4b">
         <div class="cmp-hd">項目</div><div class="cmp-hd cmp-r">${year}年</div><div class="cmp-hd cmp-r">${py}年</div><div class="cmp-hd cmp-r">差</div>
         ${g.rows.map(r=>`
@@ -2215,6 +2249,16 @@ function handleAddSpecialTx(){
 function renderBudgetSub(){
   const b=getBudget();
   $('budgetMonthlyInput').value=b.monthlyVariableDefault||'';
+  const sbEl=$('budgetSpecialAnnualInput'); if(sbEl) sbEl.value=b.specialAnnual||'';
+  const scbEl=$('specialCategoryBudgetList');
+  if(scbEl){ const meta=loadMeta(),scats=(meta.specialExpenses.categories||[]).slice().sort((a,b2)=>a.order-b2.order); const scb=b.specialCategories||{};
+    scbEl.innerHTML=scats.map(c=>`
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+      <span style="width:68px;flex-shrink:0;font-size:0.85em;color:#555">${c.name}</span>
+      <input type="number" inputmode="numeric" class="special-cat-budget-input" data-catid="${c.id}" value="${scb[c.id]||''}" placeholder="0" style="flex:1;padding:8px;font-size:0.9em;border:1px solid #ddd;border-radius:8px">
+      <span style="font-size:.8em;color:#888;flex-shrink:0">円/年</span>
+    </div>`).join('')||'<div class="empty">大分類がありません</div>';
+  }
   $('budgetCarryOver').checked=b.enableCarryOver||false;
   const allCats=[...new Set([...STD_CATS,...getCustomCategories()])];
   const cb=b.categories||{};
@@ -2232,6 +2276,39 @@ $('saveBudgetBtn').addEventListener('click',()=>{
   b.enableCarryOver=$('budgetCarryOver').checked;
   saveBudgetSettings(b); alert('予算を保存しました ✅');
   if(_currentTab==='month') renderMonth();
+});
+// ==================== 日タブ: 特別出費モーダル ====================
+function openSpecialTxModal(){
+  const meta=loadMeta(),cats=(meta.specialExpenses.categories||[]).slice().sort((a,b)=>a.order-b.order);
+  $('spmCat').innerHTML=cats.map(c=>`<option value="${c.id}">${c.name}</option>`).join('')||'<option value="">（大分類を追加してください）</option>';
+  $('spmDate').value=$('dateInput').value||todayStr();
+  $('spmLabel').value=''; $('spmAmount').value=''; $('spmMemo').value='';
+  $('specialTxModal').style.display='block'; document.body.style.overflow='hidden';
+}
+function closeSpecialTxModal(){ $('specialTxModal').style.display='none'; document.body.style.overflow=''; }
+$('openSpecialTxBtn').addEventListener('click',openSpecialTxModal);
+$('closeSpecialTxModalBtn').addEventListener('click',closeSpecialTxModal);
+$('specialTxModal').addEventListener('click',e=>{ if(e.target===$('specialTxModal')) closeSpecialTxModal(); });
+$('spmCalcBtn').addEventListener('click',()=>openCalc('spmAmount'));
+$('addSpecialTxModalBtn').addEventListener('click',()=>{
+  const date=$('spmDate').value,catId=$('spmCat').value,label=$('spmLabel').value.trim(),amount=Number($('spmAmount').value),memo=$('spmMemo').value.trim();
+  if(!date){alert('日付を入力してください');return;}
+  if(!catId){alert('大分類を先に追加・選択してください（定期タブ→特別出費）');return;}
+  if(!label){alert('項目名を入力してください');return;}
+  if(!amount||amount<=0){alert('金額を入力してください');return;}
+  const meta=loadMeta();
+  if(!meta.specialExpenses.transactions) meta.specialExpenses.transactions=[];
+  meta.specialExpenses.transactions.push({id:genId(),categoryId:catId,date,label,amount,memo});
+  saveMeta(meta); closeSpecialTxModal(); renderDay();
+  alert('特別出費を追加しました ✅');
+});
+
+$('saveSpecialBudgetBtn').addEventListener('click',()=>{
+  const b=getBudget();
+  b.specialAnnual=Number($('budgetSpecialAnnualInput').value)||0;
+  b.specialCategories={};
+  document.querySelectorAll('.special-cat-budget-input').forEach(inp=>{ const v=Number(inp.value); if(v>0) b.specialCategories[inp.dataset.catid]=v; });
+  saveBudgetSettings(b); alert('特別出費予算を保存しました ✅');
 });
 $('saveCategoryBudgetBtn').addEventListener('click',()=>{
   const b=getBudget(); b.categories={};
