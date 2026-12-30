@@ -450,6 +450,10 @@
         <h2>💰 予算対比（変動支出）</h2>
         <div id="monthBudgetSummary"></div>
       </div>
+      <div class="card" id="monthFoodWeekCard" style="display:none">
+        <h2>🍚 食費 週予算</h2>
+        <div id="monthFoodWeek"></div>
+      </div>
       <div class="card">
         <h2>📆 週別の合計（変動支出）<span class="hint">（タップでその週へ）</span></h2>
         <ul id="monthWeekList" class="breakdown-list"></ul>
@@ -655,6 +659,11 @@
       <div class="cat-card">
         <div class="cat-header"><div><div class="cat-name">🏷️ カテゴリ別予算（月額）</div></div></div>
         <div class="hint" style="margin-bottom:12px">0のカテゴリは月タブで非表示になります</div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px dashed #ddd">
+          <span style="width:68px;flex-shrink:0;font-size:0.85em;color:#555">🍚 食費<br>週予算</span>
+          <input type="number" inputmode="numeric" id="budgetFoodWeeklyInput" placeholder="0" style="flex:1;padding:8px;font-size:0.9em;border:1px solid #ddd;border-radius:8px">
+          <span style="font-size:.8em;color:#888;flex-shrink:0">円/週</span>
+        </div>
         <div id="categoryBudgetList"></div>
         <div class="total" id="categoryBudgetTotal" style="margin:10px 0"></div>
         <button id="saveCategoryBudgetBtn" class="btn btn-blue">カテゴリ予算を保存</button>
@@ -874,7 +883,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v55';
+const APP_VERSION = 'v56';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1302,6 +1311,22 @@ $('addBtn').addEventListener('click',()=>{
         }
       }
     }
+    // 食費の週予算アラート（新規追加時のみ・週に1回）
+    const fwB=getBudget(new Date(date).getFullYear()), fw=Number(fwB.foodWeekly||0);
+    if(fw){
+      const lastEntry=getDayEntry(date).purchases[getDayEntry(date).purchases.length-1];
+      if(lastEntry&&lastEntry.category==='食費'){
+        const d2=new Date(date), ws=getWeekStart(d2), we=addDays(ws,6);
+        const weekCats=aggregateByCategory(ws,we), weekFood=weekCats['食費']||0;
+        if(weekFood>fw){
+          const wKey=`food-${formatYMD(ws)}`;
+          if(localStorage.getItem('kakeibo-food-week-alerted')!==wKey){
+            localStorage.setItem('kakeibo-food-week-alerted',wKey);
+            alert(`⚠️ 食費の週予算を超えました！\n週予算: ${fmt(fw)}円\n今週の食費: ${fmt(weekFood)}円\n超過: ${fmt(weekFood-fw)}円\n\n（今週はこの警告を再表示しません）`);
+          }
+        }
+      }
+    }
   }
 });
 $('saveMemoBtn').addEventListener('click',()=>{ const date=$('dateInput').value,entry=getDayEntry(date); entry.memo=$('memoInput').value; setDayEntry(date,entry); alert('メモを保存しました ✅'); });
@@ -1477,7 +1502,7 @@ function renderMonth(){
     <div class="summary-row expense" style="border-top:1px solid #ecf0f1;margin-top:4px;padding-top:8px;font-weight:600;color:#2c3e50"><span>💸 支出合計</span><span>${fmt(expenseTotal)} 円</span></div>
     <div class="summary-row balance ${balance>=0?'positive':'negative'}"><span>💼 月収支</span><span>${balance>=0?'+':''}${fmt(balance)} 円</span></div>`;
 
-  renderMonthBudget(year,mIdx,varTotal);
+  renderMonthBudget(year,mIdx,varTotal); renderMonthFoodWeek(year,mIdx);
   renderMonthComparison(year,mIdx);
   renderMonthTrend(year,mIdx);
   renderMonthCC(ym);
@@ -1516,6 +1541,33 @@ function showMonthSummaryDetail(type){
   $('catDetailModal').style.display='flex';
 }
 
+function renderMonthFoodWeek(year,mIdx){
+  const b=getBudget(year), fw=Number(b.foodWeekly||0);
+  const card=$('monthFoodWeekCard');
+  if(!fw){ card.style.display='none'; return; }
+  card.style.display='block';
+  const start=new Date(year,mIdx-1,1), end=new Date(year,mIdx,0);
+  let cur=getWeekStart(start), html='', wk=1;
+  const now=new Date(); const curWeekStart=getWeekStart(now);
+  while(cur<=end){
+    const we=addDays(cur,6), rs=cur<start?start:cur, re=we>end?end:we;
+    const cats=aggregateByCategory(rs,re); const food=cats['食費']||0;
+    const pct=Math.min(100,Math.round(food/fw*100));
+    const col=pct>=100?'#e74c3c':pct>=80?'#e67e22':'#27ae60';
+    const rem=fw-food;
+    const isCur=cur.getTime()===curWeekStart.getTime();
+    html+=`<div style="padding:7px 4px;border-bottom:1px solid #f5f5f5">
+      <div style="display:flex;justify-content:space-between;align-items:baseline">
+        <span style="font-size:.88em;color:#555">第${wk}週（${rs.getMonth()+1}/${rs.getDate()} 〜 ${re.getMonth()+1}/${re.getDate()}）${isCur?' <span style="color:#e67e22;font-weight:700">今週</span>':''}</span>
+        <span style="font-weight:600;font-size:.88em">${fmt(food)}<span style="color:#aaa;font-size:.82em"> / ${fmt(fw)}円</span></span>
+      </div>
+      <div class="bbar" style="margin:3px 0 1px"><div class="bbar-fill" style="width:${pct}%;background:${col}"></div></div>
+      <div style="font-size:.72em;text-align:right;color:${rem>=0?'#27ae60':'#e74c3c'}">${rem>=0?'残 '+fmt(rem)+'円':'超 '+fmt(-rem)+'円'}</div>
+    </div>`;
+    cur=addDays(cur,7); wk++;
+  }
+  $('monthFoodWeek').innerHTML=html;
+}
 function renderMonthBudget(year,mIdx,varTotal){
   const b=getBudget(year);
   if(!b.monthlyVariableDefault){ $('monthBudgetCard').style.display='none'; return; }
@@ -2312,6 +2364,7 @@ function renderBudgetSub(){
     </div>`).join('')||'<div class="empty">大分類がありません</div>';
   }
   $('budgetCarryOver').checked=b.enableCarryOver||false;
+  const fwEl=$('budgetFoodWeeklyInput'); if(fwEl) fwEl.value=b.foodWeekly||'';
   const allCats=[...new Set([...STD_CATS,...getCustomCategories()])];
   const cb=b.categories||{};
   const entSubs=(loadMeta().entertainmentSubs||[]); const eb=b.entSubs||{};
@@ -2394,6 +2447,7 @@ $('saveCategoryBudgetBtn').addEventListener('click',()=>{
   document.querySelectorAll('.cat-budget-input').forEach(inp=>{ const v=Number(inp.value); if(v>0) b.categories[inp.dataset.cat]=v; });
   b.entSubs={};
   document.querySelectorAll('.ent-sub-budget-input').forEach(inp=>{ const v=Number(inp.value); if(v>0) b.entSubs[inp.dataset.sub]=v; });
+  b.foodWeekly=Number($('budgetFoodWeeklyInput')?.value)||0;
   saveBudgetForYear(currentRegularYear,b); alert(`${currentRegularYear}年のカテゴリ予算を保存しました ✅`);
   if(_currentTab==='month') renderMonth();
 });
