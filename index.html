@@ -839,7 +839,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v48';
+const APP_VERSION = 'v49';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1954,17 +1954,43 @@ function renderYearSpecialDetail(year,sy,sm,ey,em){
   const tc=cur.reduce((s,t)=>s+t.amt,0), tp=prev.reduce((s,t)=>s+t.amt,0);
   const monthCount=(ey*12+em)-(sy*12+sm)+1;
   if(!cur.length && !prev.length){ el.innerHTML='<div class="empty">データなし</div>'; return; }
+  // カテゴリ→ラベルで年間集計（今年・前年）
+  const agg=(list)=>{
+    const map=new Map();
+    list.forEach(t=>{
+      const key=t.category+'||'+(t.label||'');
+      if(!map.has(key)) map.set(key,{category:t.category,catOrder:t.catOrder,label:t.label||'',total:0,count:0});
+      const g=map.get(key); g.total+=t.amt; g.count++;
+    });
+    return map;
+  };
+  const ca=agg(cur), pa=agg(prev);
+  const keys=[...new Set([...ca.keys(),...pa.keys()])];
+  const rows=keys.map(k=>{ const c=ca.get(k),p=pa.get(k); const base=c||p; return {category:base.category,catOrder:base.catOrder,label:base.label,c:c?c.total:0,p:p?p.total:0,count:c?c.count:0}; })
+    .sort((a,b)=>a.catOrder-b.catOrder||b.c-a.c);
   const groups={};
-  cur.forEach(t=>{ if(!groups[t.category]) groups[t.category]={name:t.category,order:t.catOrder,items:[],total:0}; groups[t.category].items.push(t); groups[t.category].total+=t.amt; });
+  rows.forEach(r=>{ if(!groups[r.category]) groups[r.category]={name:r.category,order:r.catOrder,rows:[],c:0,p:0}; groups[r.category].rows.push(r); groups[r.category].c+=r.c; groups[r.category].p+=r.p; });
   const glist=Object.values(groups).sort((a,b)=>a.order-b.order);
-  glist.forEach(g=>g.items.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))));
   const td=tc-tp, tpct=tp>0?Math.round(td/tp*100):null;
+  const diffCell=(c,p)=>{ const d=c-p; if(c===0&&p===0) return '<div class="cmp-r cmp-neu">-</div>'; const pct=p>0?Math.round(d/p*100):null; return `<div class="cmp-r ${d>0?'cmp-up':d<0?'cmp-down':'cmp-neu'}">${d>0?'+':''}${fmt(d)}${pct!==null?`<br><span style="font-size:.85em">(${pct>0?'+':''}${pct}%)</span>`:''}</div>`; };
+  // 個別明細（日付順）
+  const txGroups={};
+  cur.forEach(t=>{ if(!txGroups[t.category]) txGroups[t.category]=[]; txGroups[t.category].push(t); });
+  Object.values(txGroups).forEach(list=>list.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))));
   el.innerHTML=`
     <div class="summary-row expense" style="font-weight:700"><span>🎉 特別出費合計</span><span>${fmt(tc)} 円 <span style="color:#888;font-weight:400">／月平均 ${fmt(Math.round(tc/Math.max(1,monthCount)))} 円（前年同期間 ${fmt(tp)} 円${tp>0?`／差 ${td>0?'+':''}${fmt(td)} 円（${tpct>0?'+':''}${tpct}%）`:''}）</span></span></div>
     ${glist.map(g=>`
     <div style="margin-bottom:12px">
-      <div style="display:flex;justify-content:space-between;font-weight:600;color:#34495e;padding:6px 0;border-bottom:1px solid #ecf0f1"><span>📂 ${g.name}</span><span>${fmt(g.total)}円</span></div>
-      ${g.items.map(t=>`<div style="display:flex;justify-content:space-between;padding:6px 12px;font-size:0.9em;color:#666"><span>${t.date?esc(String(t.date).slice(5).replace('-','/'))+' ':''}${esc(t.label||'')}${t.memo?' ('+esc(t.memo)+')':''}</span><span>${fmt(t.amt)}円</span></div>`).join('')}
+      <div style="display:flex;justify-content:space-between;font-weight:600;color:#34495e;padding:6px 0;border-bottom:1px solid #ecf0f1"><span>📂 ${g.name}</span><span>${fmt(g.c)}円</span></div>
+      <div class="cmp-table col4b">
+        <div class="cmp-hd">項目</div><div class="cmp-hd cmp-r">${year}年</div><div class="cmp-hd cmp-r">${py}年</div><div class="cmp-hd cmp-r">差</div>
+        ${g.rows.map(r=>`
+          <div style="color:#555">${r.label}${r.count>1?` <span style="color:#aaa">×${r.count}</span>`:''}</div>
+          <div class="cmp-r" style="font-weight:600">${r.c?fmt(r.c):'-'}</div>
+          <div class="cmp-r" style="color:#aaa">${r.p?fmt(r.p):'-'}</div>
+          ${diffCell(r.c,r.p)}`).join('')}
+      </div>
+      ${(txGroups[g.name]||[]).map(t=>`<div style="display:flex;justify-content:space-between;padding:4px 12px;font-size:0.85em;color:#999"><span>${t.date?String(t.date).slice(5).replace('-','/')+' ':''}${t.label||''}${t.memo?' ('+t.memo+')':''}</span><span>${fmt(t.amt)}円</span></div>`).join('')}
     </div>`).join('')}`;
 }
 
