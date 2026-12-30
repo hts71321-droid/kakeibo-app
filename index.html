@@ -881,7 +881,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v59';
+const APP_VERSION = 'v60';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1351,7 +1351,7 @@ function entSubBreakdownItems(s,e){
   Object.keys(data).forEach(date=>{ if(date>=ss&&date<=ee) getDayEntry(date).purchases.forEach(p=>{ if(p.category==='娯楽費'){ const a=Number(p.amount||0); total+=a; if(p.subCat) subTotals[p.subCat]=(subTotals[p.subCat]||0)+a; else noSub+=a; } }); });
   if(!total) return [];
   const rows=Object.keys(subTotals).map(sn=>({label:`　└ ${sn}`,amount:subTotals[sn]}));
-  if(noSub>0) rows.push({label:'　└ （サブカテゴリなし）',amount:noSub});
+  rows.push({label:'　└ （サブカテゴリなし）',amount:noSub});
   return rows;
 }
 function renderWeek(){
