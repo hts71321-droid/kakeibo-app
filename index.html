@@ -883,7 +883,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v56';
+const APP_VERSION = 'v57';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1215,13 +1215,7 @@ function renderDay(){
   const catItems=sortedCatItems(cats);
   // 娯楽費はサブカテゴリ分とサブカテゴリなし分を分けて表示
   const entIdx=catItems.findIndex(it=>it.label==='娯楽費');
-  if(entIdx>=0){
-    const subTotals={}; let noSub=0;
-    entry.purchases.filter(p=>p.category==='娯楽費').forEach(p=>{ if(p.subCat) subTotals[p.subCat]=(subTotals[p.subCat]||0)+Number(p.amount||0); else noSub+=Number(p.amount||0); });
-    const subRows=Object.keys(subTotals).map(sn=>({label:`　└ ${sn}`,amount:subTotals[sn]}));
-    if(noSub>0) subRows.push({label:'　└ （サブカテゴリなし）',amount:noSub});
-    if(subRows.length) catItems.splice(entIdx+1,0,...subRows);
-  }
+  if(entIdx>=0){ const subRows=entSubBreakdownItems(new Date(date),new Date(date)); if(subRows.length) catItems.splice(entIdx+1,0,...subRows); }
   renderBreakdown($('dayCategoryList'),catItems);
   renderSpecialList($('daySpecialList'),$('daySpecialTotal'),getSpecialInRange(date,date),false);
   $('memoInput').value=entry.memo||'';
@@ -1333,6 +1327,14 @@ $('saveMemoBtn').addEventListener('click',()=>{ const date=$('dateInput').value,
 
 // ==================== 週タブ ====================
 let weekAnchor=new Date();
+function entSubBreakdownItems(s,e){
+  const data=loadDayData(),ss=formatYMD(s),ee=formatYMD(e),subTotals={}; let noSub=0,total=0;
+  Object.keys(data).forEach(date=>{ if(date>=ss&&date<=ee) getDayEntry(date).purchases.forEach(p=>{ if(p.category==='娯楽費'){ const a=Number(p.amount||0); total+=a; if(p.subCat) subTotals[p.subCat]=(subTotals[p.subCat]||0)+a; else noSub+=a; } }); });
+  if(!total) return [];
+  const rows=Object.keys(subTotals).map(sn=>({label:`　└ ${sn}`,amount:subTotals[sn]}));
+  if(noSub>0) rows.push({label:'　└ （サブカテゴリなし）',amount:noSub});
+  return rows;
+}
 function renderWeek(){
   const start=getWeekStart(weekAnchor),end=addDays(start,6);
   $('weekLabel').textContent=`${start.getMonth()+1}/${start.getDate()}(${WEEK_DAYS[start.getDay()]}) 〜 ${end.getMonth()+1}/${end.getDate()}(${WEEK_DAYS[end.getDay()]})`;
@@ -1368,14 +1370,21 @@ function renderWeek(){
     const aEnd=addDays(firstOfEnd,-1);
     const catsA=aggregateByCategory(start,aEnd),catsB=aggregateByCategory(firstOfEnd,end);
     const subA=Object.values(catsA).reduce((s,v)=>s+v,0),subB=Object.values(catsB).reduce((s,v)=>s+v,0);
-    const section=(mLabel,catsObj,sub,tag)=>{
+    const section=(mLabel,catsObj,sub,tag,rs,re)=>{
       const header=`<li class="breakdown-item" style="background:#f5f5f5;border-radius:6px"><span class="breakdown-label" style="font-weight:bold;color:#666">${mLabel} 小計</span><span class="breakdown-amount" style="font-weight:bold;color:#666">${fmt(sub)}円</span></li>`;
-      const rows=sortedCatItems(catsObj).filter(it=>it.amount>0).map(it=>`<li class="breakdown-item" data-cat-detail="${it.label}" data-cat-month="${tag}"><span class="breakdown-label">${it.label}</span><span class="breakdown-amount">${fmt(it.amount)}円</span></li>`).join('');
+      let rows='';
+      sortedCatItems(catsObj).filter(it=>it.amount>0).forEach(it=>{
+        rows+=`<li class="breakdown-item" data-cat-detail="${it.label}" data-cat-month="${tag}"><span class="breakdown-label">${it.label}</span><span class="breakdown-amount">${fmt(it.amount)}円</span></li>`;
+        if(it.label==='娯楽費') entSubBreakdownItems(rs,re).forEach(sr=>{ rows+=`<li class="breakdown-item"><span class="breakdown-label">${sr.label}</span><span class="breakdown-amount">${fmt(sr.amount)}円</span></li>`; });
+      });
       return header+rows;
     };
-    $('weekCategoryList').innerHTML=section(`${start.getMonth()+1}月`,catsA,subA,'A')+section(`${end.getMonth()+1}月`,catsB,subB,'B');
+    $('weekCategoryList').innerHTML=section(`${start.getMonth()+1}月`,catsA,subA,'A',start,aEnd)+section(`${end.getMonth()+1}月`,catsB,subB,'B',firstOfEnd,end);
   } else {
-    renderBreakdown($('weekCategoryList'),sortedCatItems(cats));
+    const wItems=sortedCatItems(cats);
+    const wi=wItems.findIndex(it=>it.label==='娯楽費');
+    if(wi>=0){ const sr=entSubBreakdownItems(start,end); if(sr.length) wItems.splice(wi+1,0,...sr); }
+    renderBreakdown($('weekCategoryList'),wItems);
   }
   $('weekCatTotal').textContent=catTotal>0?`カテゴリ合計: ${fmt(catTotal)} 円`:'';
   renderSpecialList($('weekSpecialList'),$('weekSpecialTotal'),getSpecialInRange(formatYMD(start),formatYMD(end)),true);
