@@ -515,6 +515,10 @@
       <div id="yearFixedDetail"></div>
     </div>
     <div class="card">
+      <h2>🎉 特別出費 年間明細<span class="hint">（明細別・前年対比）</span></h2>
+      <div id="yearSpecialDetail"></div>
+    </div>
+    <div class="card">
       <h2>🗓️ 月別合計（変動支出）<span class="hint">（タップでその月の月タブへ）</span></h2>
       <ul id="yearMonthList" class="breakdown-list"></ul>
       <div class="total" id="yearVarTotal">変動支出合計: 0 円</div>
@@ -835,7 +839,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v47';
+const APP_VERSION = 'v48';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1708,7 +1712,7 @@ function renderYear(){
   $('yearLabel').textContent=`${year}年`;
   if(yearViewYear!==year){yearViewYear=year;setYearPeriodDefaults();}
   const startYM=$('yearStart').value||`${year}-01`, endYM=$('yearEnd').value||`${year}-12`;
-  if(startYM>endYM){ $('yearSummary').innerHTML='<div class="empty">開始月が終了月より後です</div>';$('yearMonthList').innerHTML='';$('yearCategoryList').innerHTML='';$('yearVarTotal').textContent='変動支出合計: 0 円';$('yearComparison').innerHTML='';const yfd=$('yearFixedDetail'); if(yfd) yfd.innerHTML='';const yid=$('yearIncomeDetail'); if(yid) yid.innerHTML='';return; }
+  if(startYM>endYM){ $('yearSummary').innerHTML='<div class="empty">開始月が終了月より後です</div>';$('yearMonthList').innerHTML='';$('yearCategoryList').innerHTML='';$('yearVarTotal').textContent='変動支出合計: 0 円';$('yearComparison').innerHTML='';const yfd=$('yearFixedDetail'); if(yfd) yfd.innerHTML='';const yid=$('yearIncomeDetail'); if(yid) yid.innerHTML='';const ysd=$('yearSpecialDetail'); if(ysd) ysd.innerHTML='';return; }
   const [sy,sm]=startYM.split('-').map(Number),[ey,em]=endYM.split('-').map(Number);
   const periodStart=new Date(sy,sm-1,1),periodEnd=new Date(ey,em,0);
   let yearVar=0,yearInc=0,yearFix=0,yearSp=0;
@@ -1745,6 +1749,7 @@ function renderYear(){
   renderYearComparison(year,startYM,endYM,sy,sm,ey,em,periodEnd);
   renderYearFixedDetail(year,sy,sm,ey,em);
   renderYearIncomeDetail(year,sy,sm,ey,em);
+  renderYearSpecialDetail(year,sy,sm,ey,em);
   renderYearBudget(year);
   // 月別推移（集計期間内の各月）
   const monthTrendPoints=monthItems.map(mi=>({label:mi.label,value:mi.amount,jump:['jump-month',mi.jumpMonth]}));
@@ -1934,6 +1939,33 @@ function renderYearIncomeDetail(year,sy,sm,ey,em){
       <div class="cmp-total cmp-r" style="font-weight:700">${fmt(total)}</div>
     </div>
     ${personRows.length>1?`<div style="margin-top:12px;font-size:.85em;color:#555">${personRows.map(([name,v])=>`<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #f0f0f0"><span>${name}</span><span>給与 ${fmt(v.salary)}／賞与 ${fmt(v.bonus)}${v.other?`／その他 ${fmt(v.other)}`:''}／賞与除き ${fmt(v.salary+v.other)} 円</span></div>`).join('')}</div>`:''}`;
+}
+
+
+function renderYearSpecialDetail(year,sy,sm,ey,em){
+  const el=$('yearSpecialDetail'); if(!el) return;
+  const py=year-1;
+  const collect=(yr)=>{
+    const list=[]; let cm=new Date(sy,sm-1,1); const end=new Date(ey,em,0);
+    while(cm<=end){ const m=cm.getMonth()+1; getMonthSpecial(yr,m).forEach(t=>list.push(t)); cm=new Date(cm.getFullYear(),cm.getMonth()+1,1); }
+    return list;
+  };
+  const cur=collect(year), prev=collect(py);
+  const tc=cur.reduce((s,t)=>s+t.amt,0), tp=prev.reduce((s,t)=>s+t.amt,0);
+  const monthCount=(ey*12+em)-(sy*12+sm)+1;
+  if(!cur.length && !prev.length){ el.innerHTML='<div class="empty">データなし</div>'; return; }
+  const groups={};
+  cur.forEach(t=>{ if(!groups[t.category]) groups[t.category]={name:t.category,order:t.catOrder,items:[],total:0}; groups[t.category].items.push(t); groups[t.category].total+=t.amt; });
+  const glist=Object.values(groups).sort((a,b)=>a.order-b.order);
+  glist.forEach(g=>g.items.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))));
+  const td=tc-tp, tpct=tp>0?Math.round(td/tp*100):null;
+  el.innerHTML=`
+    <div class="summary-row expense" style="font-weight:700"><span>🎉 特別出費合計</span><span>${fmt(tc)} 円 <span style="color:#888;font-weight:400">／月平均 ${fmt(Math.round(tc/Math.max(1,monthCount)))} 円（前年同期間 ${fmt(tp)} 円${tp>0?`／差 ${td>0?'+':''}${fmt(td)} 円（${tpct>0?'+':''}${tpct}%）`:''}）</span></span></div>
+    ${glist.map(g=>`
+    <div style="margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;font-weight:600;color:#34495e;padding:6px 0;border-bottom:1px solid #ecf0f1"><span>📂 ${g.name}</span><span>${fmt(g.total)}円</span></div>
+      ${g.items.map(t=>`<div style="display:flex;justify-content:space-between;padding:6px 12px;font-size:0.9em;color:#666"><span>${t.date?esc(String(t.date).slice(5).replace('-','/'))+' ':''}${esc(t.label||'')}${t.memo?' ('+esc(t.memo)+')':''}</span><span>${fmt(t.amt)}円</span></div>`).join('')}
+    </div>`).join('')}`;
 }
 
 function renderYearFixedDetail(year,sy,sm,ey,em){
