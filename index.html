@@ -874,7 +874,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v54';
+const APP_VERSION = 'v55';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1203,7 +1203,17 @@ function renderDay(){
   const total=entry.purchases.reduce((s,p)=>s+Number(p.amount||0),0);
   $('dayTotal').textContent=`日合計: ${fmt(total)} 円`;
   const cats={}; entry.purchases.forEach(p=>{ const c=p.category||''; cats[c]=(cats[c]||0)+Number(p.amount||0); });
-  renderBreakdown($('dayCategoryList'),sortedCatItems(cats));
+  const catItems=sortedCatItems(cats);
+  // 娯楽費はサブカテゴリ分とサブカテゴリなし分を分けて表示
+  const entIdx=catItems.findIndex(it=>it.label==='娯楽費');
+  if(entIdx>=0){
+    const subTotals={}; let noSub=0;
+    entry.purchases.filter(p=>p.category==='娯楽費').forEach(p=>{ if(p.subCat) subTotals[p.subCat]=(subTotals[p.subCat]||0)+Number(p.amount||0); else noSub+=Number(p.amount||0); });
+    const subRows=Object.keys(subTotals).map(sn=>({label:`　└ ${sn}`,amount:subTotals[sn]}));
+    if(noSub>0) subRows.push({label:'　└ （サブカテゴリなし）',amount:noSub});
+    if(subRows.length) catItems.splice(entIdx+1,0,...subRows);
+  }
+  renderBreakdown($('dayCategoryList'),catItems);
   renderSpecialList($('daySpecialList'),$('daySpecialTotal'),getSpecialInRange(date,date),false);
   $('memoInput').value=entry.memo||'';
 }
