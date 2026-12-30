@@ -874,7 +874,7 @@ let _catDetailBackFn = null;
 let _monthView = 'list'; // 'list' | 'cal'
 let _editingIdx = null;
 let _daySortMode = localStorage.getItem('kakeibo-day-sort') || 'registered';
-const APP_VERSION = 'v52';
+const APP_VERSION = 'v53';
 let _pendingDaysData = null; // 書き込み中のdays全体を保持（リスナーの上書きを防ぐ）
 
 // ==================== ユーティリティ ====================
@@ -1837,6 +1837,9 @@ function renderYearBudget(year){
   // カテゴリ別内訳
   const cb=b.categories||{};
   const entSubBudget=b.entSubs||{};
+  const entSubAnnual={};
+  (loadMeta().entertainmentSubs||[]).forEach(sub=>{ const monthly=Number(entSubBudget[sub.name]||0); entSubAnnual[sub.name]=monthly>0?monthly*12:Number(sub.budget||0); });
+  Object.keys(entSubBudget).forEach(k=>{ if(!(k in entSubAnnual)) entSubAnnual[k]=Number(entSubBudget[k]||0)*12; });
   const entSubActual={};
   { const data=loadDayData(); const ss=`${year}-01-01`, ee=`${year}-${pad(lastMonth)}-${pad(new Date(year,lastMonth,0).getDate())}`;
     Object.keys(data).forEach(date=>{ if(date>=ss&&date<=ee) getDayEntry(date).purchases.forEach(p=>{ if(p.category==='娯楽費'&&p.subCat) entSubActual[p.subCat]=(entSubActual[p.subCat]||0)+Number(p.amount||0); }); });
@@ -1845,7 +1848,8 @@ function renderYearBudget(year){
   const catRows=[];
   STD_CATS.forEach(cat=>{
     const actual=yearCats[cat]||0,annCb=(cb[cat]||0)*12;
-    if(actual||annCb) catRows.push({cat,actual,annCb});
+    const subAnn=cat==='娯楽費'?Object.values(entSubAnnual).reduce((a,v)=>a+Number(v||0),0):0;
+    if(actual||annCb||subAnn) catRows.push({cat,actual,annCb});
   });
   Object.keys(yearCats).forEach(cat=>{if(cat&&!STD_CATS.includes(cat)&&yearCats[cat]>0) catRows.push({cat,actual:yearCats[cat],annCb:0});});
   if(catRows.length){
@@ -1853,7 +1857,7 @@ function renderYearBudget(year){
     catRows.forEach(({cat,actual,annCb})=>{
       if(cat==='娯楽費'){
         // 娯楽費はサブカテゴリ分を分けて表示
-        const subNames=[...new Set([...Object.keys(entSubActual),...Object.keys(entSubBudget)])];
+        const subNames=[...new Set([...(loadMeta().entertainmentSubs||[]).map(x=>x.name),...Object.keys(entSubActual),...Object.keys(entSubAnnual)])];
         if(subNames.length){
           html+=`<div style="padding:7px 4px 2px;border-bottom:1px solid #f5f5f5">
             <div style="display:flex;justify-content:space-between;align-items:baseline">
@@ -1861,7 +1865,7 @@ function renderYearBudget(year){
               <span style="font-weight:600;font-size:.88em">${fmt(actual)}${annCb?`<span style="color:#aaa;font-size:.82em"> / ${fmt(annCb)}円</span>`:' 円'}</span>
             </div></div>`;
           subNames.forEach(sn=>{
-            const sa=entSubActual[sn]||0, sb2=(entSubBudget[sn]||0)*12;
+            const sa=entSubActual[sn]||0, sb2=Number(entSubAnnual[sn]||0);
             const pct3=sb2>0?Math.min(100,Math.round(sa/sb2*100)):0;
             const col3=pct3>=100?'#e74c3c':pct3>=80?'#e67e22':'#27ae60';
             const rem3=sb2-sa;
@@ -1874,7 +1878,7 @@ function renderYearBudget(year){
             </div>`;
           });
           const otherEnt=actual-subNames.reduce((sum,sn)=>sum+(entSubActual[sn]||0),0);
-          if(otherEnt>0) html+=`<div style="padding:6px 4px 6px 18px;border-bottom:1px solid #f5f5f5"><div style="display:flex;justify-content:space-between"><span style="font-size:.85em;color:#999">└ （サブカテゴリなし）</span><span style="font-weight:600;font-size:.85em">${fmt(otherEnt)} 円</span></div></div>`;
+          html+=`<div style="padding:6px 4px 6px 18px;border-bottom:1px solid #f5f5f5"><div style="display:flex;justify-content:space-between"><span style="font-size:.85em;color:#999">└ （サブカテゴリなし）</span><span style="font-weight:600;font-size:.85em">${fmt(otherEnt)} 円</span></div></div>`;
           return;
         }
       }
